@@ -1,6 +1,7 @@
 name: Android
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -15,8 +16,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v5
-      - run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
       - run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v7
         with:

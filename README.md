@@ -4,6 +4,8 @@
 
 **Статус — ранняя разработка.** Готовятся гостевые сценарии и диагностика сети. Точное покрытие и результаты проверок указаны в [матрице паритета](docs/PARITY.md) и [журнале проверок](docs/TESTING.md).
 
+[Скачать тестовый APK 0.1.0-dev](https://github.com/shurshick/FourPDA-plus/releases/download/v0.1.0-dev/FourPDA-plus-0.1.0-dev.apk). Минимальная версия для этой сборки — Android 7.0.
+
 ## Сборка
 
 Нужны JDK 17, Android SDK Platform 37.1 и Build Tools 36.0.0. Gradle 9.9.4 загружается через wrapper с проверкой SHA-256.
