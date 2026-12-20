@@ -1,0 +1,10 @@
+FourPDA+
+Licensed under the Apache License, Version 2.0.
+
+app/src/main/assets/forum_catalog.json is an unmodified copy of forum_struct.json
+from the Apache-2.0 ForPDA project by Artem Slinkin (slartus), via shurshick's
+modernization branch at 2b3e18130485b084391cfcb5fe62a00140799ed7.
+https://github.com/shurshick/4pdaClient-plus/blob/2b3e18130485b084391cfcb5fe62a00140799ed7/forum_struct.json
+
+4PDA is the source of the forum names and descriptions in that resource.
+FourPDA+ is an unofficial client.
