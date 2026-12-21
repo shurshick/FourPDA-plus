@@ -22,7 +22,18 @@ import io.github.shurshick.fourpdaplus.data.TOPIC_POST_STYLES
 import io.github.shurshick.fourpdaplus.data.postTarget
 import org.jsoup.nodes.Entities
 
-private data class ReaderDocument(val html: String, val followLatest: Int)
+private data class ReaderDocument(val html: String, val followLatest: Int, val topicUrl: String?)
+
+private val topicPostId = Regex("""\d{1,15}""")
+private const val VISIBLE_TOPIC_POST = """
+(() => {
+    for (const post of document.querySelectorAll('section.forum-post[id^=entry]')) {
+        const bounds = post.getBoundingClientRect();
+        if (bounds.bottom > 1 && bounds.top < window.innerHeight) return post.id.slice(5);
+    }
+    return '';
+})()
+"""
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -34,6 +45,8 @@ internal fun Reader(
     onReady: (WebView?) -> Unit,
     showTitle: Boolean = true,
     followLatest: Int = 0,
+    topicUrl: String? = null,
+    onVisiblePost: (String, String, Long) -> Unit = { _, _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.background.toArgb()
@@ -48,6 +61,7 @@ internal fun Reader(
     val topic = key.kind == PageKind.Topic
     val currentLink by rememberUpdatedState(onLink)
     val ready by rememberUpdatedState(onReady)
+    val visiblePost by rememberUpdatedState(onVisiblePost)
     var scroll by rememberSaveable(key.url) { mutableIntStateOf(-1) }
     val html = """
         <!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -88,7 +102,7 @@ internal fun Reader(
         ${if (showTitle) "<h1>${Entities.escape(page.title)}</h1>" else ""}${page.html}
         </body></html>
     """.trimIndent()
-    val document = ReaderDocument(html, followLatest)
+    val document = ReaderDocument(html, followLatest, topicUrl)
     AndroidView(
         factory = { context ->
             object : WebView(context) {
@@ -127,7 +141,29 @@ internal fun Reader(
                         view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                             override fun onComplete(requestId: Long) {
                                 if (view.tag !== document) return
-                                view.setOnScrollChangeListener { _, _, y, _, _ -> scroll = y }
+                                var scrolledAt = 0L
+                                var savedPost = target
+                                val location = document.topicUrl
+                                val rememberPost = Runnable {
+                                    if (location != null && view.tag === document) {
+                                        val time = scrolledAt
+                                        view.evaluateJavascript(VISIBLE_TOPIC_POST) { result ->
+                                            val post = result.orEmpty().removeSurrounding("\"")
+                                            if (view.tag === document && post != savedPost && topicPostId.matches(post)) {
+                                                savedPost = post
+                                                visiblePost(location, post, time)
+                                            }
+                                        }
+                                    }
+                                }
+                                view.setOnScrollChangeListener { _, _, y, _, oldY ->
+                                    scroll = y
+                                    if (location != null && y != oldY) {
+                                        scrolledAt = System.currentTimeMillis()
+                                        view.removeCallbacks(rememberPost)
+                                        view.postDelayed(rememberPost, 250)
+                                    }
+                                }
                                 // Android WebView can report zero for viewport units inside a Compose-weighted view.
                                 if (chat) view.evaluateJavascript(
                                     "window.onresize = () => { document.body.style.minHeight = window.innerHeight + 'px'; }; window.onresize();",

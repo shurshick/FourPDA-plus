@@ -359,6 +359,8 @@ internal fun PageScreen(
                     },
                     Modifier.weight(1f).fillMaxWidth(),
                     showTitle = topic == null,
+                    topicUrl = state.resolvedUrl.takeIf { topic != null },
+                    onVisiblePost = viewModel::rememberPost,
                     onReady = onReaderReady,
                 )
                 if (content.pager != null) PageNavigation(content.pager, navigate)

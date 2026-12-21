@@ -3,6 +3,7 @@ package io.github.shurshick.fourpdaplus.data
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -25,6 +26,21 @@ internal interface TopicHistory {
 
     @Upsert
     suspend fun put(visit: TopicVisit)
+
+    @Transaction
+    suspend fun record(visit: TopicVisit) {
+        val existing = get(visit.owner, visit.topic)
+        if (existing != null && existing.openedAt > visit.openedAt) return
+        val samePage = existing != null && existing.url.substringBefore('#') == visit.url.substringBefore('#')
+        put(if (samePage && '#' !in visit.url) visit.copy(url = requireNotNull(existing).url) else visit)
+        trim(visit.owner)
+    }
+
+    @Query("""
+        UPDATE topic_history SET url = :url, openedAt = :viewedAt
+        WHERE owner = :owner AND topic = :topic AND openedAt <= :viewedAt
+    """)
+    suspend fun rememberPost(owner: String, topic: String, url: String, viewedAt: Long)
 
     @Query("DELETE FROM topic_history WHERE owner = :owner")
     suspend fun clear(owner: String)

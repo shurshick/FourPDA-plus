@@ -11,6 +11,7 @@ import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
+import okhttp3.HttpUrl
 import kotlinx.coroutines.withContext
 
 @Entity(tableName = "page_cache", primaryKeys = ["kind", "url"])
@@ -59,7 +60,7 @@ internal val historyMigration = object : Migration(1, 2) {
     }
 }
 
-internal data class RestoredPage(val value: Page, val storedAt: Long)
+internal data class RestoredPage(val value: Page, val storedAt: Long, val url: String)
 
 internal sealed interface RefreshResult {
     data class Content(val value: Page, val saved: Boolean, val responseMillis: Long, val url: String) : RefreshResult
@@ -77,32 +78,39 @@ internal class PageRepository(
 ) {
     suspend fun cached(key: PageKey): RestoredPage? = withContext(Dispatchers.Default) {
         if (key.privatePage()) return@withContext null
+        val openedAt = System.currentTimeMillis()
+        val storageUrl = key.cacheUrl()
         val cached = try {
-            cache.get(key.kind.name, key.url)
+            cache.get(key.kind.name, storageUrl) ?: key.url.takeIf { it != storageUrl }?.let {
+                cache.get(key.kind.name, it)
+            }
         } catch (_: SQLiteException) {
             null
         } ?: return@withContext null
         parser.parse(key, HtmlPage(cached.finalUrl, cached.html, 0))?.let { page ->
             if (page is Page.Reader && key.kind == PageKind.Topic) {
-                try { recordVisit(page, key, cached.finalUrl) } catch (_: SQLiteException) { }
+                try { recordVisit(page, key, cached.finalUrl, openedAt) } catch (_: SQLiteException) { }
             }
-            RestoredPage(page, cached.storedAt)
+            RestoredPage(page, cached.storedAt, cached.finalUrl)
         }
     }
 
     val refreshCached = !persist
 
-    private suspend fun recordVisit(page: Page.Reader, key: PageKey, resolved: String) {
+    private suspend fun recordVisit(page: Page.Reader, key: PageKey, resolved: String, openedAt: Long) {
         val dao = history ?: return
-        val topic = topicId(key.url) ?: return
-        val source = Site.link(resolved, resolved) ?: return
-        val url = forumHome.newBuilder().addQueryParameter("showtopic", topic).apply {
-            source.queryParameter("st")?.toIntOrNull()?.takeIf { it > 0 }?.let { addQueryParameter("st", it.toString()) }
-            val target = page.target ?: postTarget(key.url)
-            target?.let { fragment("entry$it") }
-        }.build().toString()
-        dao.put(TopicVisit(owner, topic, page.title, url, System.currentTimeMillis()))
-        dao.trim(owner)
+        val url = key.topicLocation(resolved, page.target ?: postTarget(key.url)) ?: return
+        if (!persist && !authorized()) return
+        val topic = requireNotNull(url.queryParameter("showtopic"))
+        dao.record(TopicVisit(owner, topic, page.title, url.toString(), openedAt))
+    }
+
+    suspend fun rememberPost(key: PageKey, resolved: String, post: String, viewedAt: Long) {
+        if (key.kind != PageKind.Topic || (!persist && !authorized())) return
+        val url = key.topicLocation(resolved, post)?.takeIf { it.fragment != null } ?: return
+        try {
+            history?.rememberPost(owner, requireNotNull(url.queryParameter("showtopic")), url.toString(), viewedAt)
+        } catch (_: SQLiteException) { }
     }
 
     suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String): PageKey? {
@@ -130,6 +138,7 @@ internal class PageRepository(
 
     suspend fun refresh(key: PageKey): RefreshResult {
         if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        val openedAt = System.currentTimeMillis()
         val url = if (key.kind == PageKind.Qms) Site.link(key.url, key.url) else null
         val response = if (url != null && url.queryParameter("t") != null) qmsChatPage(http, url) else http.get(key.url)
         if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
@@ -141,10 +150,11 @@ internal class PageRepository(
                     LoadFailure(FailureReason.Unexpected, source.millis, 200),
                 )
                 if (page is Page.Reader && key.kind == PageKind.Topic) {
-                    try { recordVisit(page, key, source.url) } catch (_: SQLiteException) { }
+                    try { recordVisit(page, key, source.url, openedAt) } catch (_: SQLiteException) { }
                 }
                 val saved = if (!persist || key.privatePage()) true else try {
-                    cache.put(CachedPage(key.kind.name, key.url, source.url, source.html, System.currentTimeMillis()))
+                    val finalUrl = if (key.normalTopicPage()) source.url.substringBefore('#') else source.url
+                    cache.put(CachedPage(key.kind.name, key.cacheUrl(), finalUrl, source.html, System.currentTimeMillis()))
                     cache.trim()
                     true
                 } catch (_: SQLiteException) {
@@ -157,3 +167,18 @@ internal class PageRepository(
 }
 
 private fun PageKey.privatePage() = kind == PageKind.Mentions || kind == PageKind.Qms
+
+private fun PageKey.normalTopicPage() = kind == PageKind.Topic &&
+    Site.link(url, url)?.queryParameterNames?.all { it == "showtopic" || it == "st" } == true
+
+private fun PageKey.cacheUrl(): String =
+    if (normalTopicPage()) topicLocation(url, null)?.toString() ?: url else url
+
+private fun PageKey.topicLocation(resolved: String, post: String?): HttpUrl? {
+    val topic = topicId(url) ?: return null
+    val source = Site.link(resolved, resolved) ?: return null
+    return forumHome.newBuilder().addQueryParameter("showtopic", topic).apply {
+        source.queryParameter("st")?.toIntOrNull()?.takeIf { it > 0 }?.let { addQueryParameter("st", it.toString()) }
+        post?.takeIf { it.matches(Regex("""\d{1,15}""")) }?.let { fragment("entry$it") }
+    }.build()
+}

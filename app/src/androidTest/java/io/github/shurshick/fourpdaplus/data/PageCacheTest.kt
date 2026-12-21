@@ -8,6 +8,48 @@ import org.junit.Test
 
 class PageCacheTest {
     @Test
+    fun restoresTheReadingPositionAfterClosingDatabase() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "topic-position-test.db"
+        context.deleteDatabase(name)
+        val page = Site.HOME + "forum/index.php?showtopic=313&st=20"
+        val target = "$page#entry102"
+        val visit = TopicVisit("guest", "313", "Тема", page, 10)
+        try {
+            val first = Room.databaseBuilder(context, PublicDatabase::class.java, name).build()
+            try {
+                val history = first.history()
+                history.record(visit)
+                history.record(visit.copy(owner = "account-b"))
+                history.rememberPost("guest", "313", target, 20)
+                history.rememberPost("guest", "313", "$page#entry101", 15)
+                history.record(visit.copy(url = "$page#entry101", openedAt = 18))
+                history.record(visit.copy(openedAt = 25))
+                first.pages().put(CachedPage("Topic", page, page, """
+                    <title>Тема - 4PDA</title>
+                    <div class="post_body" id="post-main-101">Первое сообщение</div>
+                    <div class="post_body" id="post-main-102">Последнее прочитанное сообщение</div>
+                """.trimIndent(), 1))
+            } finally {
+                first.close()
+            }
+            val db = Room.databaseBuilder(context, PublicDatabase::class.java, name).build()
+            try {
+                assertEquals(target, db.history().get("guest", "313")?.url)
+                assertEquals(page, db.history().get("account-b", "313")?.url)
+                val alias = PageKey(PageKind.Topic, Site.HOME + "forum/index.php?st=20&showtopic=313#entry102")
+                val restored = PageRepository(db.pages(), history = db.history()).cached(alias)
+                assertEquals("102", (restored?.value as Page.Reader).target)
+                assertEquals(target, db.history().get("guest", "313")?.url)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun restoresNewsAfterClosingDatabase() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "cache-test.db"

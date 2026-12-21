@@ -114,6 +114,56 @@ class ReaderLiveTest {
         }
     }
 
+    @Test fun resumesSavedPostFromLiveForumHistory(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("topicPosition4pda") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val topic = "1116225"
+        val url = forumHome.newBuilder().addQueryParameter("showtopic", topic).addQueryParameter("st", "20").build()
+        val before = app.history.get(account.id, topic)
+        try {
+            open(PageKey(PageKind.Topic, url.toString()))
+            await("#21")
+            val target = evaluateTopic("""
+                (() => {
+                    const posts = [...document.querySelectorAll('section.forum-post')];
+                    const item = posts.slice(4, -3).find(post => post.offsetHeight > 160) || posts[6];
+                    item.scrollIntoView();
+                    return item.id.slice(5);
+                })()
+            """.trimIndent()).removeSurrounding("\"")
+            check(target.isNotEmpty() && target.all(Char::isDigit))
+            val savedUrl = url.newBuilder().fragment("entry$target").build().toString()
+            val saved = withTimeout(12_000) {
+                var visited = app.history.get(account.id, topic)
+                while (visited?.url != savedUrl) {
+                    delay(200)
+                    visited = app.history.get(account.id, topic)
+                }
+                checkNotNull(visited)
+            }
+
+            app.startActivity(Intent(app, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            click("Форум")
+            click("История")
+            click(saved.title)
+            await("Действия с сообщением")
+            withTimeout(12_000) {
+                while (visibleTopicPost() != target) delay(200)
+            }
+            Log.i("TopicPosition", "Restored post $target on page 2 from forum history in a fresh activity task")
+        } finally {
+            if (before == null) app.history.remove(account.id, topic) else app.history.put(before)
+        }
+    }
+
+    private suspend fun visibleTopicPost(): String = evaluateTopic("""
+        [...document.querySelectorAll('section.forum-post')].find(
+            node => node.getBoundingClientRect().bottom > 1
+        )?.id?.slice(5) || ''
+    """.trimIndent()).removeSurrounding("\"")
+
     @Test fun readsLiveTopicPostPresentation(): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("topicPresentation4pda") == "true")

@@ -31,6 +31,7 @@ internal data class PageState(
     val loading: Boolean = true,
     val fromCache: Boolean = false,
     val failure: LoadFailure? = null,
+    val resolvedUrl: String? = null,
 
     val qmsSending: Boolean = false,
     val qmsSent: Int = 0,
@@ -53,7 +54,9 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
             val cached = repository.cached(key)
             if (cached != null) {
                 val fresh = !repository.refreshCached && System.currentTimeMillis() - cached.storedAt in 0 until 60_000
-                mutableState.value = mutableState.value.copy(cached.value, loading = !fresh, fromCache = true)
+                mutableState.value = mutableState.value.copy(
+                    cached.value, loading = !fresh, fromCache = true, resolvedUrl = cached.url,
+                )
                 Log.d("FourPda", "${key.kind} cache ${started.elapsedNow().inWholeMilliseconds} ms")
                 if (fresh) return@launch
             }
@@ -89,6 +92,10 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
 
     fun pageSaveMessageShown() {
         mutableState.update { it.copy(pageSaved = null) }
+    }
+
+    fun rememberPost(url: String, post: String, viewedAt: Long) {
+        viewModelScope.launch { repository.rememberPost(key, url, post, viewedAt) }
     }
 
     fun refresh() {
@@ -144,6 +151,7 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
                     loading = false,
                     fromCache = false,
                     failure = if (result.saved) null else LoadFailure(FailureReason.Storage, 0),
+                    resolvedUrl = result.url,
                 )
                 val page = result.value as? Page.Reader ?: return
                 val enriched = repository.topicSignatures(key, result.url, page)

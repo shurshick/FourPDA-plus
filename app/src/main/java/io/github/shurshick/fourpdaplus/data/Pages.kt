@@ -232,7 +232,7 @@ internal class FourPdaParser : PageParser {
             pager?.next ?: neighbor(doc, PageKind.Topic, true),
             doc.selectFirst(".pagination .pagecurrent")?.text(),
             pager,
-            postTarget(doc.location()) ?: postTarget(key.url),
+            postTarget(key.url) ?: postTarget(doc.location()),
             forum,
             files,
             doc.select("a[title$=читает][href]").mapNotNull { reader ->
