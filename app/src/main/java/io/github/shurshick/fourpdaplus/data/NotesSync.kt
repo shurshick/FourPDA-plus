@@ -137,12 +137,7 @@ internal class NotesSync(private val db: PublicDatabase) {
                 if (pending?.matches(row) == true) continue
                 val id = available[row.content]?.removeFirstOrNull()?.id ?: notes.insert(row.value).also { added++ }
                 journal.put(NoteLink(server, row.id, id, row.content))
-            } else if (link.content != row.content) {
-                val note = current[link.localId]
-                if (note != null && note.syncContent() == link.content) {
-                    notes.update(row.value.copy(id = note.id))
-                    journal.put(link.copy(content = row.content))
-                }
+
             }
         }
         added

@@ -126,6 +126,24 @@ class NotesSyncTest {
         }
     }
 
+    @Test fun preservesLocalContentWhenServerReusesANoteId() = runBlocking {
+        LegacyServer().use { server ->
+            val db = Room.inMemoryDatabaseBuilder(context, PublicDatabase::class.java).build()
+            try {
+                val id = server.seed(LocalNote(title = "Первая база", body = "Локальная версия", date = stamp))
+                val sync = NotesSync(db)
+                sync.run(server.key, server.wire)
+                val saved = db.notes().all().single()
+                server.rows.getValue(id).put("Title", "Другая база").put("Body", "Серверная версия")
+                assertEquals(NoteSyncResult(0, 0, 0, 1, false), sync.run(server.key, server.wire))
+                assertEquals(NoteSyncResult(0, 0, 0, 1, false), sync.run(server.key, server.wire))
+                assertEquals(listOf(saved), db.notes().all())
+                assertEquals("Серверная версия", server.rows.getValue(id).getString("Body"))
+                assertEquals(0, server.writes)
+            } finally { db.close() }
+        }
+    }
+
     @Test fun migratesVersionThreeWithAnExistingLocalNote() = runBlocking {
         val name = "notes-sync-v3-test.db"
         context.deleteDatabase(name)
