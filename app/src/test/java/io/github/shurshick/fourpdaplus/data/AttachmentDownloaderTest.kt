@@ -121,6 +121,51 @@ class AttachmentDownloaderTest {
         }
     }
 
+    @Test
+    fun retriesOriginalLinkAfterPartialDownloadIsCancelled() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/signed-first").build())
+            server.enqueue(zipResponseBuilder().throttleBody(2048, 1, TimeUnit.SECONDS).build())
+            server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/signed-second").build())
+            server.enqueue(zipResponse())
+            val downloader = downloader(server)
+            val file = file(server)
+            val partial = CompletableDeferred<TransferProgress>()
+            val job = launch {
+                downloader.download(file, progress = { value ->
+                    if (value.bytes in 1 until zip.size.toLong()) partial.complete(value)
+                }) { _, _, write -> write(OutputStream.nullOutputStream()) }
+            }
+            withTimeout(3_000) {
+                assertEquals(zip.size.toLong(), partial.await().total)
+                job.cancelAndJoin()
+            }
+
+            val progress = mutableListOf<TransferProgress>()
+            val completed = downloader.download(file, { progress += it }) { _, _, write ->
+                ByteArrayOutputStream().apply(write).toByteArray()
+            }
+            assertArrayEquals(zip, completed)
+            assertTrue(progress.zipWithNext().all { (before, after) -> before.bytes <= after.bytes })
+            assertEquals(TransferProgress(zip.size.toLong(), zip.size.toLong()), progress.last())
+            assertEquals(listOf("/file", "/signed-first", "/file", "/signed-second"),
+                (1..4).map { server.takeRequest().url.encodedPath })
+        }
+    }
+
+    @Test
+    fun rejectsPlainTextMasqueradingAsZipBeforeCreatingDestination() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().body("File temporarily unavailable").addHeader("Content-Type", "application/zip").build())
+            val exception = runCatching {
+                downloader(server).download(file(server), save = { _, _, _ -> error("Destination opened") })
+            }.exceptionOrNull()
+            assertEquals(DownloadProblem.WrongContent, (exception as DownloadException).problem)
+        }
+    }
+
     private fun downloader(server: MockWebServer) = AttachmentDownloader(allowOrigin = { it.port == server.port })
     private fun file(server: MockWebServer) = Attachment(server.url("/file"), "test.zip")
     private fun zipResponse() = zipResponseBuilder().build()

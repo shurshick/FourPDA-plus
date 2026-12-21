@@ -136,6 +136,7 @@ internal fun Shell(
     val pageKind = current?.arguments?.getString("kind")
     val editorRoute = "compose/{mode}/{forum}/{topic}/{post}"
     val editorOwnBar = route == editorRoute && account != null
+    val attachmentsOwnBar = route == "attachments/{topic}" || route == "file/{url}"
     val compactReader = pageKind == PageKind.Topic.name ||
         pageKind == PageKind.Qms.name && current?.arguments?.getString("url")?.let(::qmsThreadUrl) == true
     val toolbarTitle = section?.title ?: when (route) {
@@ -199,7 +200,7 @@ internal fun Shell(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!compactReader && !editorOwnBar) TopAppBar(
+            if (!compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
                 title = { Text(toolbarTitle, fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
@@ -358,7 +359,7 @@ internal fun Shell(
                         }
                     }
                     AttachmentsScreen(viewModel(key = "attachments-${active?.http?.hashCode()}", factory = factory),
-                        { nav.openPage(it) }, openExternal)
+                        { nav.openPage(it) }, openExternal, back = { nav.popBackStack() })
                 }
                 composable("file/{url}") { entry ->
                     val url = requireNotNull(entry.arguments?.getString("url"))
@@ -371,7 +372,7 @@ internal fun Shell(
                         }
                     }
                     AttachmentsScreen(viewModel(key = "file-${active?.http?.hashCode()}", factory = factory),
-                        { nav.openPage(it) }, openExternal)
+                        { nav.openPage(it) }, openExternal, back = { nav.popBackStack() })
                 }
                 composable("page/{kind}/{url}") { entry ->
                     val kind = PageKind.valueOf(requireNotNull(entry.arguments?.getString("kind")))

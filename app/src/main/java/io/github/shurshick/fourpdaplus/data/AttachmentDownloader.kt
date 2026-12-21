@@ -94,6 +94,9 @@ internal class AttachmentDownloader(
                             if (prefix.isEmpty() || listOf("<!doctype html", "<html", "<head", "<body").any(beginning::startsWith)) {
                                 throw DownloadException(DownloadProblem.WrongContent, code)
                             }
+                            if (attachment.name.endsWith(".zip", ignoreCase = true) && !prefix.startsWithZip()) {
+                                throw DownloadException(DownloadProblem.WrongContent, code)
+                            }
                             progress(TransferProgress(0, size))
                             return@withContext save(safeFilename(attachment.name), mime?.let { "${it.type}/${it.subtype}" }
                                 ?: "application/octet-stream") { output ->
@@ -101,6 +104,7 @@ internal class AttachmentDownloader(
                                 var count = prefix.size.toLong()
                                 var last = TimeSource.Monotonic.markNow()
                                 output.write(prefix)
+                                progress(TransferProgress(count, size))
                                 while (true) {
                                     ensureActive()
                                     val read = source.read(buffer)
@@ -142,6 +146,10 @@ internal fun safeFilename(label: String): String = label
 private fun attachmentOrigin(url: HttpUrl): Boolean = url.isHttps && url.port == 443 &&
     url.username.isEmpty() && url.password.isEmpty() &&
     (url.host == "4pda.to" || url.host.endsWith(".4pda.to") || url.host.endsWith(".4pda.ws"))
+
+private fun ByteArray.startsWithZip(): Boolean = size >= 4 &&
+    this[0] == 0x50.toByte() && this[1] == 0x4b.toByte() &&
+    (this[2] to this[3]) in listOf(3.toByte() to 4.toByte(), 5.toByte() to 6.toByte(), 7.toByte() to 8.toByte())
 
 private fun java.io.InputStream.readPrefix(): ByteArray {
     val prefix = ByteArray(1024)
