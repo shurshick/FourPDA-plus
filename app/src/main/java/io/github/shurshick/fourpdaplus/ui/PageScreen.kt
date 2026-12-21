@@ -1,6 +1,10 @@
 package io.github.shurshick.fourpdaplus.ui
 
+import android.content.ActivityNotFoundException
 import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +46,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -78,6 +83,7 @@ import io.github.shurshick.fourpdaplus.data.topicNote
 import io.github.shurshick.fourpdaplus.data.reputationPage
 import io.github.shurshick.fourpdaplus.data.qmsPage
 import io.github.shurshick.fourpdaplus.data.qmsThreadUrl
+import io.github.shurshick.fourpdaplus.data.canExportReader
 import kotlinx.coroutines.flow.drop
 
 @Composable
@@ -131,6 +137,25 @@ internal fun PageScreen(
     val chatRoute = key.kind == PageKind.Qms && qmsThreadUrl(key.url)
     val page = state.value as? Page.Reader
     val chat = state.value as? Page.QmsChat
+    val context = LocalContext.current
+    val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        viewModel.savePage(context.contentResolver, uri)
+    }
+    fun savePage(content: Page.Reader) {
+        val name = viewModel.preparePageExport(content) ?: return
+        try {
+            saveDocument.launch(name)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.savePage(context.contentResolver, null)
+            Toast.makeText(context, "Выбор файла недоступен", Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(state.pageSaved) {
+        val saved = state.pageSaved ?: return@LaunchedEffect
+        val message = if (saved) "Страница сохранена" else "Не удалось сохранить страницу"
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        viewModel.pageSaveMessageShown()
+    }
     val onReaderReady: (WebView?) -> Unit = { view ->
         reader = view
         if (showFind && query.text.isNotBlank()) view?.findAllAsync(query.text.toString())
@@ -183,6 +208,10 @@ internal fun PageScreen(
                                 if (page.pageFiles.isNotEmpty()) MenuAction("Файлы страницы", { topicMenu = false }) {
                                     pageFiles = page.pageFiles.mapNotNull { attachmentLink(key.url, it, "") }
                                 }
+                                ExportPageItem(state.savingPage) {
+                                    topicMenu = false
+                                    savePage(page)
+                                }
                             }
                             MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
                             MenuAction("В браузере", { topicMenu = false }, browser)
@@ -200,7 +229,7 @@ internal fun PageScreen(
             }
         }
         if (showFind) ReaderFindBar(query, { reader?.findNext(it) }, ::closeFind)
-        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.loading || state.savingPage) LinearProgressIndicator(Modifier.fillMaxWidth())
         val failure = state.failure
         if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
         when (val content = state.value) {
@@ -302,6 +331,10 @@ internal fun PageScreen(
                         MenuAction("Обновить", { topicMenu = false }, viewModel::refresh)
                         MenuAction("Найти на странице", { topicMenu = false }) {
                             if (showFind) closeFind() else showFind = true
+                        }
+                        if (key.kind.canExportReader) ExportPageItem(state.savingPage) {
+                            topicMenu = false
+                            savePage(content)
                         }
                         MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
                         MenuAction("В браузере", { topicMenu = false }, browser)
@@ -472,6 +505,11 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         }
     }
     HorizontalDivider(Modifier.padding(start = 16.dp, end = 12.dp), color = colors.outlineVariant)
+}
+
+@Composable
+private fun ExportPageItem(saving: Boolean, select: () -> Unit) {
+    DropdownMenuItem(text = { Text("Сохранить страницу") }, enabled = !saving, onClick = select)
 }
 
 @Composable

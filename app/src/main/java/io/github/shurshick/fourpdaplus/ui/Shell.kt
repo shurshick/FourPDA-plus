@@ -144,6 +144,7 @@ internal fun Shell(
         "alerts" -> "Уведомления"
         "notes?topic={topic}&title={title}" -> "Заметки"
         "history" -> "История форума"
+        "offline" -> "Сохранённые страницы"
         "diagnostics" -> "Проверка соединения"
         "attachments/{topic}", "file/{url}" -> "Вложения"
         "catalog/{parent}" -> "Форум"
@@ -327,7 +328,8 @@ internal fun Shell(
                 }
                 composable(Section.Settings.name) {
                     PreferencesList(theme, account?.name, { nav.navigate("diagnostics") },
-                        { nav.navigate("account") }, { nav.navigate("alerts") }, { nav.navigate("notes") }) {
+                        { nav.navigate("account") }, { nav.navigate("alerts") }, { nav.navigate("notes") },
+                        { nav.navigate("offline") }) {
                         scope.launch {
                             try {
                                 onTheme(it)
@@ -335,6 +337,12 @@ internal fun Shell(
                                 Toast.makeText(context, "Не удалось сохранить тему", Toast.LENGTH_SHORT).show()
                             }
                         }
+                    }
+                }
+                composable("offline") {
+                    OfflinePageScreen { href ->
+                        val page = Site.link(Site.HOME, href)?.let(Site::destination)
+                        if (page == null) openExternal(href) else nav.openPage(page)
                     }
                 }
                 composable("alerts") {
@@ -581,6 +589,7 @@ private fun PreferencesList(
     openAccount: () -> Unit,
     openAlerts: () -> Unit,
     openNotes: () -> Unit,
+    openOfflinePages: () -> Unit,
     select: (ThemeChoice) -> Unit,
 ) {
     var showThemes by remember { mutableStateOf(false) }
@@ -588,6 +597,7 @@ private fun PreferencesList(
         item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", openAccount) }
         item { CatalogRow("Уведомления", "QMS, упоминания и избранное", openAlerts) }
         item { CatalogRow("Заметки", "Синхронизация и копии SQLite", openNotes) }
+        item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", openOfflinePages) }
         item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", openDiagnostics) }
     }

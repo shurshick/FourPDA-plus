@@ -6,7 +6,9 @@ import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.MotionEvent
 
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.net.toUri
@@ -18,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.jsoup.Jsoup
 
 class ReaderLiveTest {
     private val instrument = InstrumentationRegistry.getInstrumentation()
@@ -181,6 +184,84 @@ class ReaderLiveTest {
         val after = (repo.refresh(key) as RefreshResult.Content).value as Page.QmsChat
         check(after.messages == before.messages) { "The test dialog changed during the read-only check" }
     }
+
+
+    @Test fun savesLiveTopicPageThroughAndroidFilePicker(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("readerExport4pda") == "true")
+        app.auth.restore()
+        requireNotNull(app.auth.account.value)
+        open(PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=1116225"))
+        await("Ответить")
+        click("Следующая страница")
+        awaitMatching("second topic page") { it.text?.toString()?.matches(Regex("2 из [0-9]+|Страница 2")) == true }
+
+        click("Меню темы")
+        click("Сохранить страницу")
+        awaitMatching("Android document picker") { it.packageName?.toString()?.endsWith("documentsui") == true }
+        back()
+
+        click("Меню темы")
+        click("Сохранить страницу")
+        chooseDownloads()
+        val field = awaitMatching("export file name") {
+            it.packageName?.toString()?.endsWith("documentsui") == true &&
+                it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        }
+        check(field.text?.toString()?.endsWith("стр. 2.html") == true) { "Wrong page file name: ${field.text}" }
+        val fileName = "FourPDA-topic-export-${SystemClock.elapsedRealtime()}.html"
+        val path = "/sdcard/Download/$fileName"
+        val title = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, fileName)
+        }
+        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, title))
+        try {
+            clickMatching("save HTML") {
+                it.text?.toString()?.let { label -> label.equals("Save", true) || label.equals("Сохранить", true) } == true
+            }
+            await("Меню темы")
+            val data = withTimeout(8_000) {
+                var exported: String
+                do {
+                    exported = shellOutput("cat $path")
+                    if (!exported.trimEnd().endsWith("</html>")) delay(300)
+                } while (!exported.trimEnd().endsWith("</html>"))
+                exported
+            }
+            val document = Jsoup.parse(data)
+            check(document.title().contains("POCO F8 Ultra", ignoreCase = true))
+            check(document.select("section[id^=entry]").size > 1)
+            check(document.selectFirst("nav a")?.attr("href")?.contains("showtopic=1116225&st=") == true)
+            check(document.select("img, script, .post-menu").isEmpty())
+            Log.i("ReaderLive", "Saved live topic page 2 via Android Downloads: ${document.select("section[id^=entry]").size} posts, ${data.toByteArray().size} bytes")
+
+            repeat(5) { if (findMatching(3) { it.matches("Настройки") && it.isVisibleToUser } == null) back() }
+            click("Настройки")
+            click("Сохранённые страницы")
+            click("Открыть HTML")
+            if (findMatching(6) { it.matches(fileName) && it.isVisibleToUser } == null) chooseDownloads()
+            click(fileName)
+            awaitMatching("offline topic title") { it.isVisibleToUser && it.text?.toString() == document.title() }
+            await("Открыть на 4PDA")
+            Log.i("ReaderLive", "Opened the exported HTML in the offline reader")
+        } finally {
+            shellOutput("rm -f $path")
+        }
+    }
+
+    private fun chooseDownloads() {
+        clickMatching("document locations") {
+            it.contentDescription?.toString() in setOf("Show roots", "Show locations", "Показать источники",
+                "Показать корневые папки", "Открыть панель навигации", "Open navigation drawer")
+        }
+        clickMatching("Downloads location") {
+            it.isVisibleToUser && it.viewIdResourceName == "android:id/title" &&
+                (it.matches("Downloads") || it.matches("Загрузки"))
+        }
+    }
+
+    private fun shellOutput(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrument.uiAutomation.executeShellCommand(command))
+            .bufferedReader().use { it.readText() }
 
     private fun requireLive() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("reader4pda") == "true")

@@ -1,5 +1,7 @@
 package io.github.shurshick.fourpdaplus.ui
 
+import android.content.ContentResolver
+import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -11,7 +13,13 @@ import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.RefreshResult
+import io.github.shurshick.fourpdaplus.data.canExportReader
+import io.github.shurshick.fourpdaplus.data.readerFileName
+import io.github.shurshick.fourpdaplus.data.writeReaderExport
+import java.io.IOException
 import kotlin.time.TimeSource
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -27,12 +35,15 @@ internal data class PageState(
     val qmsSent: Int = 0,
     val qmsError: String? = null,
     val newQmsPage: PageKey? = null,
+    val savingPage: Boolean = false,
+    val pageSaved: Boolean? = null,
 )
 
 internal class PageViewModel(private val key: PageKey, private val repository: PageRepository) : ViewModel() {
     private val mutableState = MutableStateFlow(PageState())
     val state = mutableState.asStateFlow()
     val qmsDraft = TextFieldState()
+    private var exportPage: Page.Reader? = null
 
     init {
         viewModelScope.launch {
@@ -46,6 +57,36 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
             }
             fetch()
         }
+    }
+
+    fun preparePageExport(page: Page.Reader): String? {
+        if (!key.kind.canExportReader || exportPage != null || state.value.savingPage) return null
+        exportPage = page
+        return readerFileName(page)
+    }
+
+    fun savePage(resolver: ContentResolver, uri: Uri?) {
+        val page = exportPage
+        exportPage = null
+        if (uri == null) return
+        mutableState.update { it.copy(savingPage = true, pageSaved = null) }
+        viewModelScope.launch {
+            val saved = try {
+                writeReaderExport(resolver, uri, key, page)
+                true
+            } catch (_: IOException) {
+                false
+            } catch (_: RuntimeException) {
+                // Keep coroutine cancellation distinct from provider errors.
+                currentCoroutineContext().ensureActive()
+                false
+            }
+            mutableState.update { it.copy(savingPage = false, pageSaved = saved) }
+        }
+    }
+
+    fun pageSaveMessageShown() {
+        mutableState.update { it.copy(pageSaved = null) }
     }
 
     fun refresh() {
