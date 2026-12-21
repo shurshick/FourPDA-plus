@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -154,6 +158,21 @@ internal fun AttachmentsScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("") }
+    var showTrace by rememberSaveable { mutableStateOf(false) }
+    if (showTrace && state.trace.isNotEmpty()) {
+        val report = (listOf(state.network) + state.trace).joinToString("\n")
+        AlertDialog(
+            onDismissRequest = { showTrace = false },
+            title = { Text("Сетевой отчёт") },
+            text = {
+                SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Text(report) }
+            },
+            confirmButton = {
+                TextButton(onClick = { shareNetworkReport(context, "Скачивание вложения\n$report") }) { Text("Поделиться") }
+            },
+            dismissButton = { TextButton(onClick = { showTrace = false }) { Text("Закрыть") } },
+        )
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree(), model::directorySelected)
     val download: (Attachment) -> Unit = { file ->
         model.select(file, network(context)) {
@@ -205,9 +224,7 @@ internal fun AttachmentsScreen(
                         }
                     }
                     if (state.trace.isNotEmpty()) {
-                        TextButton(onClick = {
-                            shareNetworkReport(context, "Скачивание вложения\n" + state.network + "\n" + state.trace.joinToString("\n"))
-                        }) { Text("Поделиться отчётом") }
+                        TextButton(onClick = { showTrace = true }) { Text("Сетевой отчёт") }
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

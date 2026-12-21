@@ -31,7 +31,7 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
             val started = TimeSource.Monotonic.markNow()
             val cached = repository.cached(key)
             if (cached != null) {
-                val fresh = System.currentTimeMillis() - cached.storedAt in 0 until 60_000
+                val fresh = !repository.refreshCached && System.currentTimeMillis() - cached.storedAt in 0 until 60_000
                 mutableState.value = PageState(cached.value, loading = !fresh, fromCache = true)
                 Log.d("FourPda", "${key.kind} cache ${started.elapsedNow().inWholeMilliseconds} ms")
                 if (fresh) return@launch

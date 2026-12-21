@@ -13,13 +13,14 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
 import okhttp3.Request
 import okhttp3.Response
 
-internal const val SITE_USER_AGENT = "FourPDA+/0.3 (Android)"
+internal const val SITE_USER_AGENT = "FourPDA+/0.4 (Android)"
 private const val MAX_PAGE = 4L * 1024 * 1024
 
-enum class PageKind { Feed, Article, Forum, Topic }
+enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers }
 
 data class PageKey(val kind: PageKind, val url: String)
 
@@ -48,9 +49,14 @@ object Site {
     fun destination(url: HttpUrl): PageKey? {
         val kind = when {
             !allowed(url) -> return null
-            url.encodedPath.startsWith("/forum/") && url.queryParameter("showtopic")?.all(Char::isDigit) == true ->
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("boardrules", true) -> PageKind.Rules
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("stats", true) &&
+                url.queryParameter("CODE").equals("who", true) && url.queryParameter("t")?.toLongOrNull() != null -> PageKind.Writers
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("showuser")?.toLongOrNull()?.let { it > 0 } == true ->
+                PageKind.Profile
+            url.encodedPath.startsWith("/forum/") && url.queryParameter("showtopic")?.toLongOrNull()?.let { it > 0 } == true ->
                 PageKind.Topic
-            url.encodedPath.startsWith("/forum/") && url.queryParameter("showforum")?.all(Char::isDigit) == true ->
+            url.encodedPath.startsWith("/forum/") && url.queryParameter("showforum")?.toLongOrNull()?.let { it > 0 } == true ->
                 PageKind.Forum
             Regex("""^/\d{4}/\d{1,2}/\d{1,2}/\d+/""").containsMatchIn(url.encodedPath) ->
                 PageKind.Article
@@ -81,6 +87,7 @@ internal fun pageClient(connection: OkHttpClient): OkHttpClient = connection.new
     .connectTimeout(5, TimeUnit.SECONDS)
     .readTimeout(8, TimeUnit.SECONDS)
     .callTimeout(12, TimeUnit.SECONDS)
+    .followRedirects(true)
     .followSslRedirects(false)
     .addNetworkInterceptor { chain ->
         if (!Site.allowed(chain.request().url)) throw IOException("Unexpected page origin")
@@ -88,16 +95,29 @@ internal fun pageClient(connection: OkHttpClient): OkHttpClient = connection.new
     }.build()
 
 internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnection())) {
-    suspend fun get(url: String, trace: NetworkTrace? = null): FetchResult = suspendCancellableCoroutine { continuation ->
+    suspend fun get(url: String, trace: NetworkTrace? = null): FetchResult =
+        exchange(Request.Builder().url(url.toHttpUrl()).tag(NetworkTrace::class.java, trace).build(), client)
+
+    suspend fun submit(url: String, body: RequestBody, referer: String): FetchResult {
+        val target = url.toHttpUrl()
+        if (!Site.allowed(target) || target.encodedPath != forumHome.encodedPath) {
+            return FetchResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        }
+        val request = Request.Builder().url(target).header("Origin", Site.HOME.removeSuffix("/"))
+            .header("Referer", referer).post(body).build()
+        val sender = client.newBuilder().followRedirects(false).retryOnConnectionFailure(false)
+            .callTimeout(60, TimeUnit.SECONDS).build()
+        val response = exchange(request, sender)
+        return if (response is FetchResult.Ok && response.page.html.isEmpty()) get(response.page.url) else response
+    }
+
+    private suspend fun exchange(request: Request, transport: OkHttpClient): FetchResult = suspendCancellableCoroutine { continuation ->
         val started = System.nanoTime()
         fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-        val request = Request.Builder()
-            .url(url.toHttpUrl())
-            .tag(NetworkTrace::class.java, trace)
+        val call = transport.newCall(request.newBuilder()
             .header("User-Agent", SITE_USER_AGENT)
             .header("Accept", "text/html,application/xhtml+xml")
-            .build()
-        val call = client.newCall(request)
+            .build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -113,6 +133,13 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     try {
+                        if (request.method == "POST" && response.code in listOf(301, 302, 303)) {
+                            val next = response.header("Location")?.let(request.url::resolve)
+                            continuation.resume(if (next != null && Site.allowed(next)) {
+                                FetchResult.Ok(HtmlPage(next.toString(), "", elapsed()))
+                            } else FetchResult.Failed(LoadFailure(FailureReason.Unexpected, elapsed(), response.code)))
+                            return
+                        }
                         val reason = when {
                             response.header("cf-mitigated").equals("challenge", ignoreCase = true) ->
                                 FailureReason.Challenge

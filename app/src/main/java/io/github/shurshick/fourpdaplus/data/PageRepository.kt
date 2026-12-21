@@ -7,6 +7,8 @@ import androidx.room.Entity
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,9 +33,20 @@ internal interface PageCache {
     suspend fun trim()
 }
 
-@Database(entities = [CachedPage::class], version = 1)
+@Database(entities = [CachedPage::class, TopicVisit::class, PostDraft::class, FavoriteSnapshot::class], version = 2)
 internal abstract class PublicDatabase : RoomDatabase() {
     abstract fun pages(): PageCache
+    abstract fun history(): TopicHistory
+    abstract fun drafts(): PostDrafts
+    abstract fun favorites(): FavoritesCache
+}
+
+internal val historyMigration = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS favorites_cache (owner TEXT NOT NULL PRIMARY KEY, data TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS post_drafts (owner TEXT NOT NULL, target TEXT NOT NULL, body TEXT NOT NULL, title TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(owner, target))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS topic_history (owner TEXT NOT NULL, topic TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, openedAt INTEGER NOT NULL, PRIMARY KEY(owner, topic))")
+    }
 }
 
 internal data class RestoredPage(val value: Page, val storedAt: Long)
@@ -47,6 +60,9 @@ internal class PageRepository(
     private val cache: PageCache,
     private val http: SiteHttp = SiteHttp(),
     private val parser: PageParser = FourPdaParser(),
+    private val persist: Boolean = true,
+    private val history: TopicHistory? = null,
+    private val owner: String = "guest",
 ) {
     suspend fun cached(key: PageKey): RestoredPage? = withContext(Dispatchers.Default) {
         val cached = try {
@@ -54,7 +70,27 @@ internal class PageRepository(
         } catch (_: SQLiteException) {
             null
         } ?: return@withContext null
-        parser.parse(key, HtmlPage(cached.finalUrl, cached.html, 0))?.let { RestoredPage(it, cached.storedAt) }
+        parser.parse(key, HtmlPage(cached.finalUrl, cached.html, 0))?.let { page ->
+            if (page is Page.Reader && key.kind == PageKind.Topic) {
+                try { recordVisit(page, key, cached.finalUrl) } catch (_: SQLiteException) { }
+            }
+            RestoredPage(page, cached.storedAt)
+        }
+    }
+
+    val refreshCached = !persist
+
+    private suspend fun recordVisit(page: Page.Reader, key: PageKey, resolved: String) {
+        val dao = history ?: return
+        val topic = topicId(key.url) ?: return
+        val source = Site.link(resolved, resolved) ?: return
+        val url = forumHome.newBuilder().addQueryParameter("showtopic", topic).apply {
+            source.queryParameter("st")?.toIntOrNull()?.takeIf { it > 0 }?.let { addQueryParameter("st", it.toString()) }
+            val target = page.target ?: postTarget(key.url)
+            target?.let { fragment("entry$it") }
+        }.build().toString()
+        dao.put(TopicVisit(owner, topic, page.title, url, System.currentTimeMillis()))
+        dao.trim(owner)
     }
 
     suspend fun refresh(key: PageKey): RefreshResult {
@@ -65,7 +101,10 @@ internal class PageRepository(
                 val page = parser.parse(key, source) ?: return@withContext RefreshResult.Failed(
                     LoadFailure(FailureReason.Unexpected, source.millis, 200),
                 )
-                val saved = try {
+                if (page is Page.Reader && key.kind == PageKind.Topic) {
+                    try { recordVisit(page, key, source.url) } catch (_: SQLiteException) { }
+                }
+                val saved = if (!persist) true else try {
                     cache.put(CachedPage(key.kind.name, key.url, source.url, source.html, System.currentTimeMillis()))
                     cache.trim()
                     true

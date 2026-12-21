@@ -13,16 +13,23 @@ data class Entry(
     val category: String = "",
     val image: String? = null,
     val unread: Boolean = false,
+    val firstUnread: PageKey? = null,
+    val lastPost: PageKey? = null,
 )
 
 sealed interface Page {
-    data class Listing(val title: String, val entries: List<Entry>, val next: PageKey?) : Page
+    data class Listing(val title: String, val entries: List<Entry>, val next: PageKey?, val pager: ForumPager? = null) : Page
     data class Reader(
         val title: String,
         val html: String,
         val previous: PageKey? = null,
         val next: PageKey? = null,
         val pageNumber: String? = null,
+        val pager: ForumPager? = null,
+        val target: String? = null,
+        val forum: PageKey? = null,
+        val pageFiles: List<String> = emptyList(),
+        val readers: List<Entry> = emptyList(),
     ) : Page
 }
 
@@ -37,7 +44,10 @@ internal class FourPdaParser : PageParser {
             PageKind.Feed -> feed(doc)
             PageKind.Article -> article(doc)
             PageKind.Forum -> topics(doc)
-            PageKind.Topic -> topic(doc)
+            PageKind.Topic -> topic(doc, key)
+            PageKind.Profile -> profile(doc)
+            PageKind.Rules -> rules(doc)
+            PageKind.Writers -> writers(doc)
         }
     }
 
@@ -87,19 +97,28 @@ internal class FourPdaParser : PageParser {
             val link = Site.link(doc.location(), anchor.attr("href")) ?: return@mapNotNull null
             val key = Site.destination(link) ?: return@mapNotNull null
             val title = anchor.text().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val topicId = topicId(key.url)
+            fun jump(view: String): PageKey? = card.select("a[href]").firstNotNullOfOrNull { anchor ->
+                val url = Site.link(doc.location(), anchor.attr("href")) ?: return@firstNotNullOfOrNull null
+                if (url.queryParameter("showtopic") == topicId && url.queryParameter("view") == view) Site.destination(url) else null
+            }
+            val unread = jump("getnewpost")
             Entry(
                 key,
                 title,
                 card.selectFirst("span[id^=tid-desc], .topic_desc")?.text().orEmpty(),
                 card.selectFirst(".lastaction")?.text().orEmpty(),
-                unread = card.selectFirst("a[href*=view=getnewpost]") != null,
+                unread = unread != null,
+                firstUnread = unread,
+                lastPost = jump("getlastpost"),
             )
         }.distinctBy { it.key }
         if (entries.isEmpty()) return null
-        return Page.Listing(doc.title().removeSuffix(" - 4PDA").trim(), entries, neighbor(doc, PageKind.Forum, true))
+        val pager = forumPager(doc, PageKind.Forum)
+        return Page.Listing(doc.title().removeSuffix(" - 4PDA").trim(), entries, pager?.next ?: neighbor(doc, PageKind.Forum, true), pager)
     }
 
-    private fun topic(doc: Document): Page.Reader? {
+    private fun topic(doc: Document, key: PageKey): Page.Reader? {
         val title = doc.title().removeSuffix(" - 4PDA").trim().ifBlank {
             doc.selectFirst(".topic_title_post, .maintitle")?.text().orEmpty()
         }.takeIf { it.isNotBlank() } ?: return null
@@ -108,17 +127,85 @@ internal class FourPdaParser : PageParser {
         val body = Element("div")
         for (post in posts) {
             val section = body.appendElement("section")
-            val row = post.closest("table")
-            row?.selectFirst("a[href*=showuser]")?.let { section.appendElement("header").appendChild(it.clone()) }
-            section.appendChild(post.clone())
+            val id = post.id().removePrefix("post-main-").takeIf { it.matches(Regex("""\d{1,15}""")) }
+            if (id != null) section.attr("id", "entry$id")
+            val row = post.parents().firstOrNull { it.selectFirst(".post_nick, .post_date") != null }
+            val header = section.appendElement("header")
+            row?.selectFirst(".post_nick a[href*=showuser]")?.let { header.appendChild(it.clone()) }
+            row?.selectFirst(".post_date")?.text()?.takeIf(String::isNotBlank)?.let { date ->
+                header.appendText(if (header.text().isBlank()) date else " · $date")
+            }
+            val message = post.clone()
+            message.select("[id]").removeAttr("id")
+            for (spoiler in message.select(".post-block.spoil:has(> .block-body)")) {
+                val details = Element("details")
+                details.appendElement("summary").text(spoiler.children().firstOrNull { it.hasClass("block-title") }?.text().orEmpty().ifBlank { "Спойлер" })
+                spoiler.children().firstOrNull { it.hasClass("block-body") }?.childNodesCopy()?.forEach(details::appendChild)
+                spoiler.replaceWith(details)
+            }
+            for (quote in message.select(".post-block.quote:has(> .block-body)")) {
+                quote.tagName("blockquote")
+            }
+            section.appendChild(message)
+            if (id != null) {
+                val actions = section.appendElement("footer")
+                actions.appendElement("a").attr("href", "#fp-quote-$id").text("Цитата")
+                if (row?.select("a[href]")?.any { link ->
+                    validPostLink(doc.location(), link.attr("href"))?.let {
+                        it.queryParameter("p") == id &&
+                            (it.queryParameter("do") == "edit_post" || it.queryParameter("CODE") == "08")
+                    } == true
+                } == true) {
+                    actions.appendText(" · ")
+                    actions.appendElement("a").attr("href", "#fp-edit-$id").text("Редактировать")
+                }
+            }
         }
+        val pager = forumPager(doc, PageKind.Topic)
+        val forum = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
+            Site.link(doc.location(), it.attr("href"))?.let(Site::destination)?.takeIf { link -> link.kind == PageKind.Forum }
+        }.lastOrNull()
+        val files = posts.select("a[href]").mapNotNull { anchor ->
+            attachmentLink(doc.location(), anchor.attr("href"), anchor.text())?.url?.toString()
+        }.distinct()
         return Page.Reader(
             title,
             clean(body.html(), doc.location()),
-            neighbor(doc, PageKind.Topic, false),
-            neighbor(doc, PageKind.Topic, true),
+            pager?.previous ?: neighbor(doc, PageKind.Topic, false),
+            pager?.next ?: neighbor(doc, PageKind.Topic, true),
             doc.selectFirst(".pagination .pagecurrent")?.text(),
+            pager,
+            postTarget(doc.location()) ?: postTarget(key.url),
+            forum,
+            files,
+            doc.select("a[title$=читает][href]").mapNotNull { reader ->
+                val profile = Site.link(doc.location(), reader.attr("href"))?.let(Site::destination)
+                    ?.takeIf { it.kind == PageKind.Profile } ?: return@mapNotNull null
+                Entry(profile, reader.text())
+            }.distinctBy(Entry::key),
         )
+    }
+
+    private fun profile(doc: Document): Page.Reader? {
+        val title = doc.selectFirst(".user-box h1, h1.profile-name")?.text()?.takeIf(String::isNotBlank) ?: return null
+        val card = doc.selectFirst(".user-profile-list, .user-box") ?: return null
+        return Page.Reader(title, clean(card.html(), doc.location()))
+    }
+
+    private fun rules(doc: Document): Page.Reader? {
+        val content = doc.selectFirst(".tablepad, .postcolor") ?: return null
+        val title = doc.selectFirst(".maintitle")?.text().orEmpty().ifBlank { "Правила форума" }
+        return Page.Reader(title, clean(content.html(), doc.location()))
+    }
+
+    private fun writers(doc: Document): Page.Listing? {
+        val rows = doc.select(".post_header:has(a[href*=showuser])").mapNotNull { row ->
+            val link = row.selectFirst("a[href*=showuser]") ?: return@mapNotNull null
+            val profile = Site.link(doc.location(), link.attr("href"))?.let(Site::destination) ?: return@mapNotNull null
+            val count = row.select("a").getOrNull(1)?.text()?.toIntOrNull() ?: row.ownText().toIntOrNull()
+            Entry(profile, link.text(), count?.let { "Сообщений: $it" }.orEmpty())
+        }.distinctBy(Entry::key)
+        return if (rows.isEmpty()) null else Page.Listing("Авторы сообщений", rows, null)
     }
 
     private fun neighbor(doc: Document, kind: PageKind, next: Boolean): PageKey? {
@@ -137,7 +224,8 @@ internal class FourPdaParser : PageParser {
         html,
         base,
         Safelist.relaxed()
-            .addTags("section", "header", "details", "summary", "s")
+            .addTags("section", "header", "footer", "details", "summary", "s")
+            .addAttributes("section", "id")
             .removeProtocols("img", "src", "http")
             .addEnforcedAttribute("a", "rel", "noreferrer"),
     )

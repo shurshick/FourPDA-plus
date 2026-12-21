@@ -1,0 +1,418 @@
+package io.github.shurshick.fourpdaplus.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import io.github.shurshick.fourpdaplus.data.Favorite
+import io.github.shurshick.fourpdaplus.data.FavoriteChange
+import io.github.shurshick.fourpdaplus.data.FavoritesFailure
+import io.github.shurshick.fourpdaplus.data.FavoritesCache
+import io.github.shurshick.fourpdaplus.data.FavoritesPage
+import io.github.shurshick.fourpdaplus.data.favoriteSnapshot
+import io.github.shurshick.fourpdaplus.data.parseFavoriteSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.database.sqlite.SQLiteException
+import org.json.JSONException
+import io.github.shurshick.fourpdaplus.data.FavoritesRepository
+import io.github.shurshick.fourpdaplus.data.ListingOptions
+import io.github.shurshick.fourpdaplus.data.LoadFailure
+import io.github.shurshick.fourpdaplus.data.PageKey
+import io.github.shurshick.fourpdaplus.data.PageKind
+import io.github.shurshick.fourpdaplus.data.topicId
+import io.github.shurshick.fourpdaplus.data.Subscription
+import io.github.shurshick.fourpdaplus.data.TopicFilter
+import io.github.shurshick.fourpdaplus.data.TopicOrder
+import io.github.shurshick.fourpdaplus.data.favoritesUrl
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+
+internal data class FavoritesState(
+    val items: List<Favorite> = emptyList(),
+    val next: HttpUrl? = null,
+    val loaded: Boolean = false,
+    val cached: Boolean = false,
+    val loading: Boolean = false,
+    val updating: Boolean = false,
+    val failure: LoadFailure? = null,
+    val options: ListingOptions = ListingOptions(),
+)
+
+internal class FavoritesModel(
+    private val repository: FavoritesRepository,
+    private val cache: FavoritesCache,
+    private val owner: String,
+) : ViewModel() {
+    private val mutable = MutableStateFlow(FavoritesState())
+    val state = mutable.asStateFlow()
+
+    private var opened = false
+
+    fun open() {
+        if (opened) {
+            refresh()
+            return
+        }
+        opened = true
+        mutable.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            val saved = try {
+                cache.get(owner)?.let { data -> withContext(Dispatchers.Default) { parseFavoriteSnapshot(data) } }
+            } catch (_: SQLiteException) { null } catch (_: JSONException) { null }
+            mutable.update {
+                if (saved == null) it.copy(loading = false)
+                else it.copy(loading = false, loaded = true, cached = true, items = saved.second.items,
+                    options = saved.first, next = saved.second.next)
+            }
+            refresh()
+        }
+    }
+
+    suspend fun topic(id: String): Favorite? = repository.topic(id)
+
+    fun refresh(options: ListingOptions = state.value.options) = load(options, append = false)
+
+    fun more(all: Boolean = false) = load(state.value.options, append = true, all = all)
+
+    fun change(action: FavoriteChange, finish: (Boolean) -> Unit) {
+        if (state.value.updating || state.value.loading) return
+        mutable.update { it.copy(updating = true) }
+        viewModelScope.launch {
+            val ok = try {
+                repository.change(action)
+                true
+            } catch (error: FavoritesFailure) {
+                mutable.update { it.copy(failure = error.failure) }
+                false
+            } finally {
+                mutable.update { it.copy(updating = false) }
+            }
+            if (ok) {
+                try { cache.clear(owner) } catch (_: SQLiteException) { }
+                if (state.value.loaded) refresh()
+            }
+            finish(ok)
+        }
+    }
+
+    private fun load(options: ListingOptions, append: Boolean, all: Boolean = false) {
+        val old = state.value
+        if (old.loading || old.updating) return
+        val initial = if (append) old.next ?: return else options.apply(favoritesUrl)
+        mutable.value = old.copy(loading = true, failure = null)
+        viewModelScope.launch {
+            try {
+                val seenUrls = mutableSetOf<HttpUrl>()
+                val records = if (append) old.items.associateByTo(linkedMapOf(), Favorite::id) else linkedMapOf()
+                var next: HttpUrl? = initial
+                while (next != null && seenUrls.size < 80 && seenUrls.add(next)) {
+                    val page = repository.load(next)
+                    val before = records.size
+                    page.items.forEach { records[it.id] = it }
+                    next = page.next?.takeUnless { it in seenUrls || (append && records.size == before) }
+                    mutable.value = state.value.copy(
+                        items = records.values.toList(),
+                        next = next,
+                        loaded = true,
+                        cached = false,
+                        options = options,
+                    )
+                    if (!all) break
+                }
+                val result = state.value
+                if (result.loaded && !result.cached) {
+                    try {
+                        val snapshot = withContext(Dispatchers.Default) {
+                            favoriteSnapshot(owner, result.options, FavoritesPage(result.items, result.next))
+                        }
+                        cache.save(snapshot)
+                    } catch (_: SQLiteException) { }
+                }
+            } catch (error: FavoritesFailure) {
+                mutable.update { it.copy(failure = error.failure) }
+            } finally {
+                mutable.update { it.copy(loading = false) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FavoritesScreen(
+    model: FavoritesModel?,
+    signIn: () -> Unit,
+    open: (PageKey) -> Unit,
+    openExternal: (String) -> Unit,
+    openAttachments: (String) -> Unit,
+    resume: (PageKey) -> Unit,
+    share: (PageKey) -> Unit,
+) {
+    if (model == null) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Войди в 4PDA, чтобы открыть сохранённые темы и подписки.")
+            Button(onClick = signIn) { Text("Войти") }
+        }
+        return
+    }
+    LaunchedEffect(model) { model.open() }
+    val state by model.state.collectAsStateWithLifecycle()
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var pinnedOnly by rememberSaveable { mutableStateOf(false) }
+    var showOptions by rememberSaveable { mutableStateOf(false) }
+    var subscribe by remember { mutableStateOf<Favorite?>(null) }
+    var remove by remember { mutableStateOf<Favorite?>(null) }
+    val busy = state.loading || state.updating
+    Column {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.failure?.let { error ->
+            Failure(error, state.cached, { model.refresh() }) { openExternal(favoritesUrl.toString()) }
+        }
+        LazyColumn {
+            item {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextButton(enabled = !busy, onClick = { model.refresh() }) { Text("Обновить") }
+                    TextButton(enabled = !busy, onClick = { showOptions = true }) { Text("Фильтры") }
+                    FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
+                    FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые") })
+                }
+            }
+            val filtered = state.items.filter { (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
+            val ordered = if (state.options.unreadFirst) filtered.sortedByDescending { it.entry.unread } else filtered
+            if (state.loaded && ordered.isEmpty() && !state.loading) {
+                item {
+                    Text(
+                        if (state.items.isEmpty()) "Тем в избранном нет" else "Нет тем с выбранными фильтрами",
+                        Modifier.padding(20.dp),
+                    )
+                }
+            }
+            items(ordered, key = Favorite::id) { item ->
+                var menu by remember { mutableStateOf(false) }
+                val summary = if (item.pinned) listOf("Закреплено", item.entry.summary)
+                    .filter(String::isNotBlank).joinToString(" · ") else item.entry.summary
+                EntryRow(item.entry.copy(summary = summary), actions = {
+                    TopicOverflow(item.entry.unread, menu, { menu = it }, enabled = !busy) {
+                        if (item.entry.key.kind == PageKind.Topic) {
+                            MenuAction("Первое сообщение", { menu = false }) { open(item.entry.key) }
+                            MenuAction("Продолжить чтение", { menu = false }) { resume(item.entry.key) }
+                        }
+                        MenuAction("Поделиться ссылкой", { menu = false }) { share(item.entry.key) }
+                        item.firstUnread?.let { target -> MenuAction("Новое сообщение", { menu = false }) { open(target) } }
+                        item.last?.let { target -> MenuAction("Последнее сообщение", { menu = false }) { open(target) } }
+                        item.forum?.let { target -> MenuAction("Открыть раздел", { menu = false }) { open(target) } }
+                        topicId(item.entry.key.url)?.let { topic ->
+                            MenuAction("Вложения", { menu = false }) { openAttachments(topic) }
+                            MenuAction("Подписка", { menu = false }) { subscribe = item }
+                        }
+                        MenuAction(if (item.pinned) "Открепить" else "Закрепить", { menu = false }) {
+                            model.change(FavoriteChange.Pin(item)) {}
+                        }
+                        MenuAction("Удалить из избранного", { menu = false }) { remove = item }
+                    }
+                }) { open(item.firstUnread ?: item.entry.key) }
+            }
+            if (state.next != null) item {
+                FlowRow(Modifier.padding(12.dp)) {
+                    TextButton(enabled = !busy, onClick = { model.more() }) { Text("Следующие") }
+                    TextButton(enabled = !busy, onClick = { model.more(all = true) }) { Text("Загрузить все") }
+                }
+            }
+        }
+    }
+    if (showOptions) ListingOptionsDialog(state.options, { showOptions = false }) {
+        showOptions = false
+        model.refresh(it)
+    }
+    subscribe?.let { favorite ->
+        SubscriptionDialog("Подписка на тему", favorite.subscription, { subscribe = null }) {
+            subscribe = null
+            val topic = requireNotNull(topicId(favorite.entry.key.url))
+            model.change(FavoriteChange.Subscribe(topic, it)) {}
+        }
+    }
+    remove?.let { favorite ->
+        AlertDialog(
+            onDismissRequest = { remove = null },
+            title = { Text("Убрать из избранного?") },
+            text = { Text(favorite.entry.title) },
+            confirmButton = {
+                TextButton(onClick = {
+                    remove = null
+                    model.change(FavoriteChange.Remove(favorite)) {}
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { remove = null }) { Text("Отмена") } },
+        )
+    }
+}
+
+@Composable
+private fun MenuAction(label: String, close: () -> Unit, action: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, onClick = { close(); action() })
+}
+
+@Composable
+internal fun SubscriptionDialog(title: String, current: Subscription?, close: () -> Unit, select: (Subscription) -> Unit) {
+    var selected by remember { mutableStateOf(current ?: Subscription.None) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column {
+                Subscription.entries.forEach { option ->
+                    Row {
+                        RadioButton(selected == option, onClick = { selected = option })
+                        TextButton(onClick = { selected = option }) { Text(option.label) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { select(selected) }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = close) { Text("Отмена") } },
+    )
+}
+
+@Composable
+internal fun ListingOptionsDialog(initial: ListingOptions, close: () -> Unit, apply: (ListingOptions) -> Unit) {
+    var options by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Фильтры и сортировка") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OptionMenu("Сортировать", options.order.label, TopicOrder.entries, TopicOrder::label) {
+                    options = options.copy(order = it)
+                }
+                OptionMenu("Период", periodName(options.days), listOf(1, 5, 7, 10, 15, 20, 25, 30, 60, 90, 100), ::periodName) {
+                    options = options.copy(days = it)
+                }
+                OptionMenu("Темы", options.filter.label, TopicFilter.entries, TopicFilter::label) {
+                    options = options.copy(filter = it)
+                }
+                FilterChip(options.ascending, { options = options.copy(ascending = !options.ascending) },
+                    { Text("По возрастанию") })
+                FilterChip(options.unreadFirst, { options = options.copy(unreadFirst = !options.unreadFirst) },
+                    { Text("Непрочитанные сверху") })
+            }
+        },
+        confirmButton = { TextButton(onClick = { apply(options) }) { Text("Применить") } },
+        dismissButton = { TextButton(onClick = close) { Text("Отмена") } },
+    )
+}
+
+private fun periodName(days: Int): String = when (days) {
+    1 -> "Сегодня"
+    100 -> "За всё время"
+    else -> "$days дн."
+}
+
+@Composable
+internal fun <T> OptionMenu(label: String, value: String, options: List<T>, name: (T) -> String, select: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        TextButton(onClick = { expanded = true }) { Text("$label · $value") }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                MenuAction(name(option), { expanded = false }) { select(option) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TopicFavoriteDialog(
+    topic: String,
+    model: FavoritesModel,
+    close: () -> Unit,
+    apply: (FavoriteChange) -> Unit,
+) {
+    var item by remember(topic) { mutableStateOf<Favorite?>(null) }
+    var loading by remember(topic) { mutableStateOf(true) }
+    var failure by remember(topic) { mutableStateOf(false) }
+    var retry by remember(topic) { mutableIntStateOf(0) }
+    var changeSubscription by remember(topic) { mutableStateOf(false) }
+    var confirmRemove by remember(topic) { mutableStateOf(false) }
+    LaunchedEffect(topic, retry) {
+        loading = true
+        failure = false
+        try { item = model.topic(topic) } catch (_: FavoritesFailure) { failure = true }
+        loading = false
+    }
+    val existing = item
+    when {
+        loading || failure -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Избранное") },
+            text = {
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else Text("Не удалось проверить эту тему в избранном")
+            },
+            confirmButton = { if (failure) TextButton(onClick = { retry++ }) { Text("Повторить") } },
+            dismissButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        )
+        existing == null || changeSubscription -> SubscriptionDialog(
+            if (existing == null) "Добавить в избранное" else "Изменить подписку",
+            existing?.subscription, close,
+        ) { apply(FavoriteChange.Subscribe(topic, it)) }
+        confirmRemove -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Убрать из избранного?") },
+            text = { Text(existing.entry.title) },
+            confirmButton = {
+                TextButton(onClick = { apply(FavoriteChange.Remove(existing)) }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("Отмена") } },
+        )
+        else -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Тема в избранном") },
+            text = {
+                Column {
+                    Text(existing.subscription?.label ?: "Подписка")
+                    TextButton(onClick = { changeSubscription = true }) { Text("Изменить подписку") }
+                    TextButton(onClick = { apply(FavoriteChange.Pin(existing)) }) {
+                        Text(if (existing.pinned) "Открепить" else "Закрепить")
+                    }
+                    TextButton(onClick = { confirmRemove = true }) { Text("Удалить из избранного") }
+                }
+            },
+            confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        )
+    }
+}

@@ -6,6 +6,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
 import io.github.shurshick.fourpdaplus.data.AttachmentDownloader
 import io.github.shurshick.fourpdaplus.data.AccountStore
+import io.github.shurshick.fourpdaplus.data.ForumAccount
+import io.github.shurshick.fourpdaplus.data.historyMigration
 import io.github.shurshick.fourpdaplus.data.ForumAuth
 import io.github.shurshick.fourpdaplus.data.DownloadsStore
 import io.github.shurshick.fourpdaplus.data.ForumCatalog
@@ -19,13 +21,20 @@ internal val Context.preferences by preferencesDataStore("settings")
 
 class FourPdaApp : Application() {
     private val database by lazy {
-        Room.databaseBuilder(this, PublicDatabase::class.java, "public_pages.db").build()
+        Room.databaseBuilder(this, PublicDatabase::class.java, "public_pages.db")
+            .addMigrations(historyMigration).build()
     }
     private val connection by lazy { siteConnection() }
     internal val auth by lazy { ForumAuth(connection, AccountStore(this)) }
     internal val http by lazy { SiteHttp(pageClient(connection)) }
     internal val downloader by lazy { AttachmentDownloader(connection) }
     internal val downloads by lazy { DownloadsStore(contentResolver) }
-    internal val pages by lazy { PageRepository(database.pages(), http) }
+    internal val history by lazy { database.history() }
+    internal val drafts by lazy { database.drafts() }
+    internal val favoriteCache by lazy { database.favorites() }
+    internal val pages by lazy { PageRepository(database.pages(), http, history = history) }
+    internal fun forumPages(account: ForumAccount) = PageRepository(
+        database.pages(), SiteHttp(pageClient(account.http)), persist = false, history = history, owner = account.id,
+    )
     internal val catalog by lazy { ForumCatalog { assets.open("forum_catalog.json") } }
 }
