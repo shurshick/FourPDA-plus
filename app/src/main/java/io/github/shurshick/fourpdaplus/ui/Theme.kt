@@ -1,10 +1,14 @@
 package io.github.shurshick.fourpdaplus.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -30,36 +34,56 @@ internal suspend fun DataStore<Preferences>.writeTheme(choice: ThemeChoice) {
 }
 
 private val light = lightColorScheme(
-    primary = Color(0xFF006A60),
+    primary = Color(0xFF1D59B5),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFABF2E4),
-    onPrimaryContainer = Color(0xFF003630),
-    background = Color(0xFFF7FAF8),
-    surface = Color(0xFFFCFEFD),
-    onSurface = Color(0xFF152223),
-    surfaceVariant = Color(0xFFE2EEEA),
-    onSurfaceVariant = Color(0xFF415553),
-    outline = Color(0xFF657773),
+    primaryContainer = Color(0xFFDCE8FF),
+    onPrimaryContainer = Color(0xFF0A2E69),
+    secondary = Color(0xFF42577A),
+    secondaryContainer = Color(0xFFE4ECFA),
+    onSecondaryContainer = Color(0xFF142D4D),
+    background = Color(0xFFF7F9FC),
+    surface = Color.White,
+    surfaceVariant = Color(0xFFE9EEF6),
+    onSurface = Color(0xFF161F30),
+    onBackground = Color(0xFF161F30),
+    onSurfaceVariant = Color(0xFF465469),
+    outline = Color(0xFF6B788B),
+    outlineVariant = Color(0xFFD8E0EC),
 )
+
 private val dark = darkColorScheme(
-    primary = Color(0xFF87DCBE),
-    onPrimary = Color(0xFF00382A),
-    primaryContainer = Color(0xFF114C40),
-    onPrimaryContainer = Color(0xFFB5F1DC),
-    background = Color(0xFF111918),
-    surface = Color(0xFF172120),
-    onSurface = Color(0xFFE5F1ED),
-    surfaceVariant = Color(0xFF263734),
-    onSurfaceVariant = Color(0xFFBFCFCB),
-    outline = Color(0xFFA0B5AF),
+    primary = Color(0xFFA7C7FF),
+    onPrimary = Color(0xFF0D336D),
+    primaryContainer = Color(0xFF213E68),
+    onPrimaryContainer = Color(0xFFD3E3FF),
+    secondary = Color(0xFFB9CBE8),
+    secondaryContainer = Color(0xFF24354D),
+    onSecondaryContainer = Color(0xFFD6E6FE),
+    background = Color(0xFF10151E),
+    surface = Color(0xFF141B26),
+    surfaceVariant = Color(0xFF222D3C),
+    onSurface = Color(0xFFE6EDF9),
+    onBackground = Color(0xFFE6EDF9),
+    onSurfaceVariant = Color(0xFFBECBDC),
+    outline = Color(0xFF8493A7),
+    outlineVariant = Color(0xFF303D50),
+)
+
+private val typography = Typography(
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 19.sp),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 17.sp),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
 internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
     val colors = when {
-        amoled -> dark.copy(background = Color.Black, surface = Color.Black)
+        amoled -> dark.copy(background = Color.Black, surface = Color.Black, surfaceVariant = Color(0xFF131B28))
         useDark -> dark
         else -> light
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors, typography = typography, content = content)
 }

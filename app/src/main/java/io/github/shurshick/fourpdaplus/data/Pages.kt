@@ -15,6 +15,7 @@ data class Entry(
     val unread: Boolean = false,
     val firstUnread: PageKey? = null,
     val lastPost: PageKey? = null,
+    val unreadCount: Int = 0,
 )
 
 sealed interface Page {
@@ -67,6 +68,7 @@ internal class FourPdaParser : PageParser {
             PageKind.Leaders -> parseLeaders(doc)
             PageKind.Reputation -> parseReputation(doc)
             PageKind.Qms -> parseQms(doc)
+            PageKind.Favorites, PageKind.Attachment -> null
         }
     }
 

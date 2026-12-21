@@ -76,7 +76,7 @@ internal fun parseQms(doc: Document): Page? {
             else Regex("""\(\s*\d+\s*/\s*(\d+)\s*\)\s*$""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val title = if (targetThread == null) name else name.replace(Regex("""\s*\(\d+(?:\s*/\s*\d+)?\)\s*$"""), "")
         Entry(key, title, metadata = if (targetThread == null) "" else badge?.text().orEmpty(),
-            summary = if (unread > 0) "Новых сообщений: $unread" else "", unread = unread > 0)
+            summary = if (unread > 0) "Новых сообщений: $unread" else "", unread = unread > 0, unreadCount = unread)
     }.distinctBy(Entry::key)
     val partner = member?.let { id ->
         doc.select(".nav a[href*=showuser]").firstOrNull { link ->
@@ -99,7 +99,7 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
     val past = elements.dropWhile { it != top }.drop(1).takeWhile { it.id() != "thread-inside-bottom" }
     for (row in past) {
         if (row.hasClass("date")) {
-            output.appendElement("h2").text(row.text())
+            output.appendElement("p").addClass("qms-date").text(row.text())
             continue
         }
         if (!row.hasClass("list-group-item")) continue
@@ -107,11 +107,13 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
         val id = row.selectFirst("input[name^=message-id]")?.attr("name")?.substringAfter('[')?.substringBefore(']')
         val outgoing = row.hasClass("our-message")
         messages.add(QmsMessage(id.orEmpty(), content.text(), outgoing))
-        val section = output.appendElement("section").attr("id", "entry${messages.size}")
+        val section = output.appendElement("section").attr("id", "entry${messages.size}").addClass("qms-message")
+        if (outgoing) section.addClass("qms-sent")
         val header = section.appendElement("header")
         header.text(listOf(row.selectFirst("strong")?.text().orEmpty().ifBlank { if (outgoing) "Вы" else "Собеседник" },
             row.selectFirst(".time")?.ownText().orEmpty()).filter(String::isNotBlank).joinToString(" · "))
         val message = content.clone()
+        message.select("[id], [class]").removeAttr("id").removeAttr("class")
         message.select("img[src]").forEach { image ->
             val url = image.absUrl("src")
             if (!url.startsWith("https://")) image.remove()
@@ -127,7 +129,8 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
     }
     if (messages.isEmpty()) output.appendElement("p").text("Сообщений пока нет")
     val html = Jsoup.clean(output.html(), doc.location(), Safelist.relaxed()
-        .addTags("section", "header").addAttributes("section", "id").removeProtocols("img", "src", "http"))
+                .addTags("section", "header").addAttributes("section", "id", "class").addAttributes("p", "class")
+        .removeProtocols("img", "src", "http"))
     val title = doc.selectFirst(".navbar-title, .nav-text")?.text().orEmpty().ifBlank { "Диалог QMS" }
     val reader = Page.Reader(title, html, target = messages.size.takeIf { it > 0 }?.toString())
     return Page.QmsChat(reader, messages, doc.selectFirst("textarea[name=message]") != null)

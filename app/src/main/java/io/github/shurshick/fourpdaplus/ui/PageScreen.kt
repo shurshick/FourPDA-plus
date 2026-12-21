@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -24,6 +25,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
@@ -127,7 +130,9 @@ internal fun PageScreen(
         when (val content = state.value) {
             is Page.Listing -> LazyColumn {
                 item {
-                    if (key != Site.allNews && content.title.isNotBlank()) Title(content.title)
+                    val headingInToolbar = key.kind == PageKind.Mentions ||
+                        key.kind == PageKind.Qms && url?.queryParameter("mid") == null
+                    if (!headingInToolbar && key != Site.allNews && content.title.isNotBlank()) Title(content.title)
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = viewModel::refresh, enabled = !state.loading) {
                             Text(if (state.loading) "Обновляем…" else "Обновить")
@@ -193,16 +198,23 @@ internal fun PageScreen(
                     val target = Site.link(key.url, href)?.let(Site::destination)
                     if (target == null) openExternal(href) else navigate(target)
                 }, Modifier.weight(1f).fillMaxWidth(), {})
-                if (content.canReply) {
+                if (content.canReply) Surface(color = MaterialTheme.colorScheme.surface) {
+                    Column {
                     state.qmsError?.let {
                         Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
                     }
-                    OutlinedTextField(state.qmsDraft, viewModel::qmsText,
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !state.qmsSending,
-                        label = { Text("Сообщение QMS") }, minLines = 1, maxLines = 4)
-                    TextButton(onClick = viewModel::sendQms, enabled = !state.loading && !state.qmsSending && state.qmsDraft.isNotBlank(),
-                        modifier = Modifier.align(Alignment.End).padding(end = 12.dp)) {
-                        Text(if (state.qmsSending) "Отправляем…" else "Отправить")
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                            OutlinedTextField(state.qmsDraft, viewModel::qmsText, Modifier.weight(1f),
+                                enabled = !state.qmsSending, label = { Text("Сообщение QMS") },
+                                shape = MaterialTheme.shapes.large, minLines = 1, maxLines = 4)
+                            FilledIconButton(onClick = viewModel::sendQms,
+                                enabled = !state.loading && !state.qmsSending && state.qmsDraft.isNotBlank(),
+                                modifier = Modifier.padding(bottom = 4.dp)) {
+                                Icon(painterResource(R.drawable.ic_send), "Отправить")
+                            }
+                        }
+                        if (state.qmsSending) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -362,7 +374,7 @@ internal fun PageScreen(
 internal fun Title(text: String) {
     Text(
         text,
-        Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
     )
@@ -371,15 +383,15 @@ internal fun Title(text: String) {
 @Composable
 internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val background = if (item.unread) colors.primaryContainer else colors.background
-    val foreground = if (item.unread) colors.onPrimaryContainer else colors.onSurface
+    val background = if (item.unread) colors.primary.copy(alpha = 0.085f) else colors.background
+    val foreground = if (item.unread) colors.onBackground else colors.onSurface
     Box(
         Modifier.fillMaxWidth().background(background).combinedClickable(role = Role.Button, onClick = open)
             .semantics { if (item.unread) stateDescription = "Есть новые сообщения" },
     ) {
         if (item.unread) {
             Spacer(Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
-                .height(28.dp).fillMaxWidth(0.009f).background(colors.primary))
+                .height(26.dp).width(3.dp).background(colors.primary, MaterialTheme.shapes.small))
         }
         val compact = item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
         val verticalPadding = if (compact) 10.dp else 16.dp
@@ -404,7 +416,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         }
         if (actions != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 2.dp)) { actions() }
     }
-    HorizontalDivider(Modifier.padding(horizontal = 20.dp))
+    HorizontalDivider(Modifier.padding(start = 16.dp, end = 12.dp), color = colors.outlineVariant)
 }
 
 @Composable
@@ -418,7 +430,7 @@ internal fun TopicOverflow(
     val colors = MaterialTheme.colorScheme
     IconButton(onClick = { setExpanded(true) }, enabled = enabled) {
         Icon(painterResource(R.drawable.ic_more_vert), "Меню темы",
-            tint = if (unread) colors.onPrimaryContainer else colors.onSurfaceVariant)
+            tint = if (unread) colors.primary else colors.onSurfaceVariant)
     }
     DropdownMenu(expanded, onDismissRequest = { setExpanded(false) }, content = content)
 }
@@ -460,6 +472,17 @@ internal fun Reader(page: Page.Reader, key: PageKey, onLink: (String) -> Unit, m
     val background = colors.background.toArgb()
     val text = colors.onBackground.toArgb()
     val link = colors.primary.toArgb()
+    val qmsStyle = if (key.kind == PageKind.Qms) """
+        body { padding: 8px 12px 15px; font-size: .94rem; }
+        h1 { font-size: 1.08rem; margin: 4px 0 10px; }
+        .qms-date { color: ${colors.onSurfaceVariant.toArgb().css()}; text-align: center; font-size: .77rem; margin: 10px 0; }
+        .qms-message { box-sizing: border-box; width: fit-content; max-width: 88%; min-width: 7ch; border: 0;
+          border-radius: 12px 12px 12px 3px; padding: 8px 11px; margin: 3px auto 7px 0;
+          background: ${colors.surfaceVariant.toArgb().css()}; color: ${colors.onSurface.toArgb().css()}; line-height: 1.45; }
+        .qms-message header { font-size: .73rem; margin-bottom: 3px; }
+        .qms-message.qms-sent { border-radius: 12px 12px 3px 12px; margin: 3px 0 7px auto;
+          background: ${colors.primaryContainer.toArgb().css()}; color: ${colors.onPrimaryContainer.toArgb().css()}; }
+    """.trimIndent() else ""
     val html = """
         <!doctype html><html lang="ru"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -472,6 +495,7 @@ internal fun Reader(page: Page.Reader, key: PageKey, onLink: (String) -> Unit, m
         section { margin: 12px 0; padding: 12px 0; border-top: 1px solid ${link.css()} }
         header { font-weight: bold; opacity: .9 } details { margin: 8px 0; padding: 8px; border: 1px solid; border-radius: 6px }
         summary { cursor: pointer } blockquote { margin-left: 0; border-left: 3px solid ${link.css()}; padding-left: 12px }
+        $qmsStyle
         </style></head><body><h1>${Entities.escape(page.title)}</h1>${page.html}</body></html>
     """.trimIndent()
     AndroidView(

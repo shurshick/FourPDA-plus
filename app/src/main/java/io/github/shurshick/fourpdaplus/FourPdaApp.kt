@@ -9,6 +9,7 @@ import io.github.shurshick.fourpdaplus.data.AccountStore
 import io.github.shurshick.fourpdaplus.data.ForumAccount
 import io.github.shurshick.fourpdaplus.data.historyMigration
 import io.github.shurshick.fourpdaplus.data.ForumAuth
+import io.github.shurshick.fourpdaplus.data.ForumAlerts
 import io.github.shurshick.fourpdaplus.data.DownloadsStore
 import io.github.shurshick.fourpdaplus.data.ForumCatalog
 import io.github.shurshick.fourpdaplus.data.SiteHttp
@@ -26,6 +27,7 @@ class FourPdaApp : Application() {
     }
     private val connection by lazy { siteConnection() }
     internal val auth by lazy { ForumAuth(connection, AccountStore(this)) }
+    internal val alerts by lazy { ForumAlerts(this) }
     internal val http by lazy { SiteHttp(pageClient(connection)) }
     internal val downloader by lazy { AttachmentDownloader(connection) }
     internal val downloads by lazy { DownloadsStore(contentResolver) }

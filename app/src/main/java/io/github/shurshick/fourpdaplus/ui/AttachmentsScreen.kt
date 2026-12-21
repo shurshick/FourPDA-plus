@@ -38,26 +38,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.shurshick.fourpdaplus.data.Attachment
 import io.github.shurshick.fourpdaplus.data.AttachmentDownloader
+import io.github.shurshick.fourpdaplus.data.AttachmentListResult
 import io.github.shurshick.fourpdaplus.data.DownloadException
 import io.github.shurshick.fourpdaplus.data.DownloadProblem
 import io.github.shurshick.fourpdaplus.data.DownloadsStore
-import io.github.shurshick.fourpdaplus.data.FailureReason
-import io.github.shurshick.fourpdaplus.data.FetchResult
 import io.github.shurshick.fourpdaplus.data.LoadFailure
 import io.github.shurshick.fourpdaplus.data.NetworkTrace
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.SiteHttp
 import io.github.shurshick.fourpdaplus.data.TransferProgress
 import io.github.shurshick.fourpdaplus.data.attachmentIndex
-import io.github.shurshick.fourpdaplus.data.parseAttachments
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal sealed interface Transfer {
     val file: Attachment
@@ -94,16 +90,12 @@ internal class AttachmentsModel(
     }
 
     fun fetch() {
-        val url = index ?: return
+        val id = topic ?: return
         mutableState.update { it.copy(loadingError = null) }
         viewModelScope.launch {
-            when (val result = http.get(url)) {
-                is FetchResult.Failed -> mutableState.update { it.copy(loadingError = result.failure) }
-                is FetchResult.Ok -> {
-                    val files = withContext(Dispatchers.Default) { parseAttachments(result.page) }
-                    val error = if (files == null) LoadFailure(FailureReason.Unexpected, result.page.millis, 200) else null
-                    mutableState.update { it.copy(files = files, loadingError = error) }
-                }
+            when (val result = http.attachments(id)) {
+                is AttachmentListResult.Failed -> mutableState.update { it.copy(loadingError = result.failure) }
+                is AttachmentListResult.Ready -> mutableState.update { it.copy(files = result.files, loadingError = null) }
             }
         }
     }
@@ -186,7 +178,7 @@ internal fun AttachmentsScreen(
     }
 
     LazyColumn {
-        item { Title("Вложения") }
+
         val error = state.loadingError
         val files = state.files
         if (error != null) {
@@ -248,9 +240,12 @@ private fun TransferRow(transfer: Transfer, cancel: () -> Unit, retry: () -> Uni
                 val fraction = (progress.bytes.toDouble() / total).toFloat().coerceIn(0f, 1f)
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             } else LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-            val label = if (progress == null) "Подключаемся…" else android.text.format.Formatter.formatFileSize(
-                LocalContext.current, progress.bytes,
-            )
+            val context = LocalContext.current
+            val label = if (progress == null) "Подключаемся…" else {
+                val received = android.text.format.Formatter.formatFileSize(context, progress.bytes)
+                val expected = total?.takeIf { it > 0 }?.let { android.text.format.Formatter.formatFileSize(context, it) }
+                if (expected == null) received else "$received из $expected"
+            }
             Text(label)
             TextButton(onClick = cancel) { Text("Отменить") }
         }

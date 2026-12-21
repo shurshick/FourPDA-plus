@@ -1,6 +1,7 @@
 package io.github.shurshick.fourpdaplus.data
 
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -17,10 +18,10 @@ import okhttp3.RequestBody
 import okhttp3.Request
 import okhttp3.Response
 
-internal const val SITE_USER_AGENT = "FourPDA+/0.5 (Android)"
+internal const val SITE_USER_AGENT = "FourPDA+/0.6 (Android)"
 private const val MAX_PAGE = 4L * 1024 * 1024
 
-enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers, Mentions, Leaders, Reputation, Qms }
+enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers, Mentions, Leaders, Reputation, Qms, Favorites, Attachment }
 
 data class PageKey(val kind: PageKind, val url: String)
 
@@ -55,6 +56,10 @@ object Site {
     fun destination(url: HttpUrl): PageKey? {
         val kind = when {
             !allowed(url) -> return null
+            url.encodedPath.startsWith("/forum/dl/post/") &&
+                attachmentLink(url.toString(), url.toString(), "") != null -> PageKind.Attachment
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("fav", true) &&
+                url.queryParameter("type") in setOf(null, "topics") && url.queryParameter("tact") == null -> PageKind.Favorites
             url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("qms", true) -> PageKind.Qms
             url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("mentions", true) -> PageKind.Mentions
             url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("stats", true) &&
@@ -77,6 +82,7 @@ object Site {
         }
         return when (kind) {
             PageKind.Qms -> qmsDestination(url)
+            PageKind.Favorites -> PageKey(kind, favoritesUrl.toString())
             PageKind.Mentions -> mentionsAt(url.queryParameter("st")?.toIntOrNull() ?: 0)
             PageKind.Leaders -> leaders
             PageKind.Reputation -> reputationPage(
@@ -122,6 +128,15 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
     suspend fun get(url: String, trace: NetworkTrace? = null): FetchResult =
         exchange(Request.Builder().url(url.toHttpUrl()).tag(NetworkTrace::class.java, trace).build(), client)
 
+    suspend fun attachments(topic: String): AttachmentListResult {
+        val request = Request.Builder().url(attachmentIndex(topic)).build()
+        val reader = client.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+        return exchange(request, reader, { AttachmentListResult.Failed(it) }) { reply, elapsed ->
+            parseAttachments(reply.body.charStream(), reply.request.url.toString())?.let { AttachmentListResult.Ready(it) }
+                ?: AttachmentListResult.Failed(LoadFailure(FailureReason.Unexpected, elapsed(), reply.code))
+        }
+    }
+
     suspend fun submit(url: String, body: RequestBody, referer: String): FetchResult {
         val target = url.toHttpUrl()
         if (!Site.allowed(target) || target.encodedPath != forumHome.encodedPath) {
@@ -135,7 +150,26 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
         return if (response is FetchResult.Ok && response.page.html.isEmpty()) get(response.page.url) else response
     }
 
-    private suspend fun exchange(request: Request, transport: OkHttpClient): FetchResult = suspendCancellableCoroutine { continuation ->
+    private suspend fun exchange(request: Request, transport: OkHttpClient): FetchResult =
+        exchange(request, transport, { FetchResult.Failed(it) }) { response, elapsed ->
+            when {
+                response.code in listOf(301, 302, 303) -> {
+                    val next = response.header("Location")?.let(request.url::resolve)
+                    if (next != null && Site.allowed(next)) FetchResult.Ok(HtmlPage(next.toString(), "", elapsed()))
+                    else FetchResult.Failed(LoadFailure(FailureReason.Unexpected, elapsed(), response.code))
+                }
+                response.body.source().request(MAX_PAGE + 1) ->
+                    FetchResult.Failed(LoadFailure(FailureReason.Unexpected, elapsed(), response.code))
+                else -> FetchResult.Ok(HtmlPage(response.request.url.toString(), response.body.string(), elapsed()))
+            }
+        }
+
+    private suspend fun <T> exchange(
+        request: Request,
+        transport: OkHttpClient,
+        failed: (LoadFailure) -> T,
+        decode: (Response, () -> Long) -> T,
+    ): T = suspendCancellableCoroutine { continuation ->
         val started = System.nanoTime()
         fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
         val call = transport.newCall(request.newBuilder()
@@ -146,41 +180,33 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 val reason = when (e) {
+                    is AttachmentIndexTooLarge -> FailureReason.Unexpected
                     is UnknownHostException -> FailureReason.Dns
                     is SSLException -> FailureReason.Tls
                     is SocketTimeoutException, is java.io.InterruptedIOException -> FailureReason.Timeout
                     else -> FailureReason.Connection
                 }
-                continuation.resume(FetchResult.Failed(LoadFailure(reason, elapsed())))
+                continuation.resume(failed(LoadFailure(reason, elapsed())))
             }
 
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     try {
-                        if (request.method == "POST" && response.code in listOf(301, 302, 303)) {
-                            val next = response.header("Location")?.let(request.url::resolve)
-                            continuation.resume(if (next != null && Site.allowed(next)) {
-                                FetchResult.Ok(HtmlPage(next.toString(), "", elapsed()))
-                            } else FetchResult.Failed(LoadFailure(FailureReason.Unexpected, elapsed(), response.code)))
-                            return
-                        }
                         val reason = when {
+                            request.method == "POST" && response.code in listOf(301, 302, 303) -> null
                             response.header("cf-mitigated").equals("challenge", ignoreCase = true) ->
                                 FailureReason.Challenge
                             response.code == 403 -> FailureReason.Forbidden
                             !response.isSuccessful -> FailureReason.Http
                             response.body.contentType()?.subtype !in setOf("html", "xhtml+xml") ->
                                 FailureReason.Unexpected
-                            response.body.source().request(MAX_PAGE + 1) -> FailureReason.Unexpected
+
                             else -> null
                         }
-                        continuation.resume(
-                            if (reason == null) {
-                                FetchResult.Ok(HtmlPage(response.request.url.toString(), response.body.string(), elapsed()))
-                            } else {
-                                FetchResult.Failed(LoadFailure(reason, elapsed(), response.code))
-                            },
-                        )
+                        continuation.resume(if (reason == null) decode(response, ::elapsed)
+                            else failed(LoadFailure(reason, elapsed(), response.code)))
+                    } catch (e: UncheckedIOException) {
+                        onFailure(call, e.cause ?: IOException(e))
                     } catch (e: IOException) {
                         onFailure(call, e)
                     }

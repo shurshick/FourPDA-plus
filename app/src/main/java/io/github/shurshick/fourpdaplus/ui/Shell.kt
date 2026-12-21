@@ -5,7 +5,10 @@ import android.content.Intent
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -26,8 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -81,7 +83,7 @@ import io.github.shurshick.fourpdaplus.data.qmsPage
 import java.io.IOException
 import kotlinx.coroutines.launch
 
-private enum class Section(val title: String, val icon: Int) {
+internal enum class Section(val title: String, val icon: Int) {
     News("Новости", R.drawable.ic_news),
     Forum("Форум", R.drawable.ic_forum),
     Favorites("Избранное", R.drawable.ic_favorites),
@@ -108,6 +110,11 @@ internal fun Shell(
             onIncomingHandled()
         }
     }
+    var previousAccount by remember { mutableStateOf<ForumAccount?>(null) }
+    LaunchedEffect(account) {
+        if (previousAccount != null && previousAccount !== account) app.alerts.clearNotifications()
+        previousAccount = account
+    }
     val active = account
     val accountHttp = remember(active) { active?.http?.let { SiteHttp(pageClient(it)) } ?: app.http }
     val repository = remember(active) {
@@ -122,10 +129,29 @@ internal fun Shell(
     val current by nav.currentBackStackEntryAsState()
     val route = current?.destination?.route
     val section = Section.entries.firstOrNull { it.name == route }
+    val pageKind = current?.arguments?.getString("kind")
+    val toolbarTitle = section?.title ?: when (route) {
+        "account" -> "Аккаунт"
+        "alerts" -> "Уведомления"
+        "history" -> "История форума"
+        "diagnostics" -> "Соединение"
+        "attachments/{topic}", "file/{url}" -> "Вложения"
+        "search/{forum}/{topic}?author={author}&posts={posts}" -> "Поиск"
+        else -> when (pageKind) {
+            PageKind.Topic.name -> "Тема"
+            PageKind.Forum.name -> "Форум"
+            PageKind.Profile.name -> "Профиль"
+            PageKind.Reputation.name -> "Репутация"
+            PageKind.Mentions.name -> "Упоминания"
+            PageKind.Qms.name -> "QMS"
+            else -> "FourPDA+"
+        }
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var markAll by remember { mutableStateOf(false) }
     var marking by remember { mutableStateOf(false) }
+    var forumMenu by remember { mutableStateOf(false) }
     if (markAll) AlertDialog(
         onDismissRequest = { markAll = false },
         title = { Text("Отметить все разделы прочитанными?") },
@@ -155,7 +181,8 @@ internal fun Shell(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(section?.title ?: "FourPDA+", fontWeight = FontWeight.Bold) },
+                title = { Text(toolbarTitle, fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
                     if (section == null) IconButton(onClick = { nav.popBackStack() }) {
                         Icon(painterResource(R.drawable.ic_back), "Назад")
@@ -164,44 +191,55 @@ internal fun Shell(
                 actions = {
                     if (section == Section.News) CategoryMenu { nav.openPage(it) }
                     if (section == Section.Forum) {
-                        TextButton(onClick = { nav.navigate("search/0/0") }) { Text("Поиск") }
-                        TextButton(onClick = { nav.openPage(qmsPage()) }) { Text("QMS") }
-                        TextButton(onClick = { nav.navigate("account") }) { Text(if (account == null) "Войти" else "Аккаунт") }
+                        IconButton(onClick = { nav.navigate("search/0/0") }) {
+                            Icon(painterResource(R.drawable.ic_search), "Поиск")
+                        }
+                        IconButton(onClick = { nav.navigate("account") }) {
+                            Icon(painterResource(R.drawable.ic_account), if (account == null) "Войти" else "Аккаунт")
+                        }
+                        Box {
+                            IconButton(onClick = { forumMenu = true }) {
+                                Icon(painterResource(R.drawable.ic_more_vert), "Меню форума")
+                            }
+                            DropdownMenu(forumMenu, onDismissRequest = { forumMenu = false }) {
+                                DropdownMenuItem(text = { Text("Администрация") }, onClick = {
+                                    forumMenu = false
+                                    nav.openPage(Site.leaders)
+                                })
+                                DropdownMenuItem(text = { Text("Правила") }, onClick = {
+                                    forumMenu = false
+                                    nav.openPage(PageKey(PageKind.Rules, forumHome.newBuilder()
+                                        .addQueryParameter("act", "boardrules").build().toString()))
+                                })
+                                if (account != null) DropdownMenuItem(text = { Text("Отметить прочитанным") },
+                                    enabled = !marking, onClick = { forumMenu = false; markAll = true })
+                            }
+                        }
                     }
                 },
             )
         },
         bottomBar = {
-            if (section != null) NavigationBar {
-                Section.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = section == item,
-                        onClick = {
-                            if (section != item) nav.navigate(item.name) {
-                                popUpTo(Section.News.name) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(painterResource(item.icon), null, Modifier.size(24.dp)) },
-                        label = { Text(item.title) },
-                    )
+            if (section != null) AppDock(section) { destination ->
+                if (section != destination) nav.navigate(destination.name) {
+                    popUpTo(Section.News.name) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
                 }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            NavHost(nav, Section.News.name, Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+            NavHost(nav, Section.News.name, Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None },
+            ) {
                 composable(Section.News.name) { RemotePage(app, Site.allNews, nav, openExternal) }
                 composable(Section.Forum.name) {
                     Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) }) {
-                        TextButton(onClick = { nav.navigate("history") }) { Text("История") }
-                        TextButton(onClick = { nav.openPage(Site.mentions) }) { Text("Упоминания") }
-                        TextButton(onClick = { nav.openPage(Site.leaders) }) { Text("Администрация") }
-                        TextButton(onClick = {
-                            nav.openPage(PageKey(PageKind.Rules, forumHome.newBuilder().addQueryParameter("act", "boardrules").build().toString()))
-                        }) { Text("Правила") }
-                        if (account != null) TextButton(enabled = !marking, onClick = { markAll = true }) { Text("Отметить прочитанным") }
+                        ForumShortcut("QMS", R.drawable.ic_chat) { nav.openPage(qmsPage()) }
+                        ForumShortcut("Упоминания", R.drawable.ic_notify) { nav.openPage(Site.mentions) }
+                        ForumShortcut("История", R.drawable.ic_history) { nav.navigate("history") }
                     }
                 }
                 composable(Section.Favorites.name) {
@@ -251,7 +289,8 @@ internal fun Shell(
                         entry.arguments?.getBoolean("posts") ?: true, { nav.openPage(it) }, openExternal)
                 }
                 composable(Section.Settings.name) {
-                    Themes(theme, { nav.navigate("diagnostics") }, { nav.navigate("account") }) {
+                    PreferencesList(theme, account?.name, { nav.navigate("diagnostics") },
+                        { nav.navigate("account") }, { nav.navigate("alerts") }) {
                         scope.launch {
                             try {
                                 onTheme(it)
@@ -260,6 +299,9 @@ internal fun Shell(
                             }
                         }
                     }
+                }
+                composable("alerts") {
+                    AlertSettingsScreen(app, account) { nav.navigate("account") }
                 }
                 composable("diagnostics") { Diagnostics(viewModel(), { nav.openPage(it) }, { nav.navigate("attachments/1116225") }, openExternal) }
                 composable("catalog/{parent}") { entry ->
@@ -306,6 +348,18 @@ internal fun Shell(
 }
 
 private fun NavController.openPage(key: PageKey) {
+    if (key.kind == PageKind.Attachment) {
+        navigate("file/${Uri.encode(key.url)}") { launchSingleTop = true }
+        return
+    }
+    if (key.kind == PageKind.Favorites) {
+        navigate(Section.Favorites.name) {
+            popUpTo(Section.News.name) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+        return
+    }
     val current = currentBackStackEntry?.arguments
     if (current?.getString("kind") == key.kind.name && current.getString("url") == key.url) return
     navigate("page/${key.kind}/${Uri.encode(key.url)}")
@@ -428,7 +482,11 @@ private fun Catalog(
     val parentSection = all.firstOrNull { it.id == parent }
     val parents = remember(all) { all.mapNotNull { it.parent }.toSet() }
     LazyColumn {
-        if (actions != null) item { FlowRow(Modifier.padding(horizontal = 8.dp)) { actions() } }
+        if (actions != null) item {
+            FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                actions()
+            }
+        }
         if (parentSection != null) {
             item { Title(parentSection.title) }
             if (parentSection.hasTopics) item {
@@ -445,30 +503,59 @@ private fun Catalog(
 
 @Composable
 private fun CatalogRow(title: String, description: String, action: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action)) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            if (description.isNotBlank()) Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (description.isNotBlank()) Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
         }
-        HorizontalDivider(Modifier.padding(horizontal = 20.dp))
+        Icon(painterResource(R.drawable.ic_chevron_right), null,
+            Modifier.padding(start = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
-private fun Themes(choice: ThemeChoice, openDiagnostics: () -> Unit, openAccount: () -> Unit, select: (ThemeChoice) -> Unit) {
+private fun ForumShortcut(title: String, icon: Int, open: () -> Unit) {
+    androidx.compose.material3.AssistChip(onClick = open, label = { Text(title) }, leadingIcon = {
+        Icon(painterResource(icon), null, Modifier.size(16.dp))
+    })
+}
+
+@Composable
+private fun PreferencesList(
+    choice: ThemeChoice,
+    account: String?,
+    openDiagnostics: () -> Unit,
+    openAccount: () -> Unit,
+    openAlerts: () -> Unit,
+    select: (ThemeChoice) -> Unit,
+) {
+    var showThemes by remember { mutableStateOf(false) }
     LazyColumn {
-        item { CatalogRow("Аккаунт 4PDA", "Вход и сессия", openAccount) }
-        item { Title("Оформление") }
+        item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", openAccount) }
+        item { CatalogRow("Уведомления", "QMS, упоминания и избранное", openAlerts) }
+        item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", openDiagnostics) }
-        items(ThemeChoice.entries) { option ->
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = { select(option) })
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = option == choice, onClick = null)
-                Text(option.label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
-            }
-        }
     }
+    if (showThemes) AlertDialog(
+        onDismissRequest = { showThemes = false },
+        title = { Text("Тема оформления") },
+        text = {
+            Column {
+                for (option in ThemeChoice.entries) Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = {
+                        select(option)
+                        showThemes = false
+                    }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = option == choice, onClick = null, modifier = Modifier.padding(12.dp))
+                    Text(option.label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showThemes = false }) { Text("Закрыть") } },
+    )
 }

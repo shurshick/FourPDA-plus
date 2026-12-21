@@ -15,6 +15,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -29,11 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.shurshick.fourpdaplus.data.Favorite
+import io.github.shurshick.fourpdaplus.R
 import io.github.shurshick.fourpdaplus.data.FavoriteChange
 import io.github.shurshick.fourpdaplus.data.FavoritesFailure
 import io.github.shurshick.fourpdaplus.data.FavoritesCache
@@ -206,10 +210,14 @@ internal fun FavoritesScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TextButton(enabled = !busy, onClick = { model.refresh() }) { Text("Обновить") }
-                    TextButton(enabled = !busy, onClick = { showOptions = true }) { Text("Фильтры") }
                     FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
                     FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые") })
+                    IconButton(enabled = !busy, onClick = { showOptions = true }) {
+                        Icon(painterResource(R.drawable.ic_filter), "Фильтры")
+                    }
+                    IconButton(enabled = !busy, onClick = { model.refresh() }) {
+                        Icon(painterResource(R.drawable.ic_refresh), "Обновить")
+                    }
                 }
             }
             val filtered = state.items.filter { (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
