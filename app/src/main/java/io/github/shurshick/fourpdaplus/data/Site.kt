@@ -18,7 +18,7 @@ import okhttp3.RequestBody
 import okhttp3.Request
 import okhttp3.Response
 
-internal const val SITE_USER_AGENT = "FourPDA+/0.6 (Android)"
+internal const val SITE_USER_AGENT = "FourPDA+/0.7 (Android)"
 private const val MAX_PAGE = 4L * 1024 * 1024
 
 enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers, Mentions, Leaders, Reputation, Qms, Favorites, Attachment }

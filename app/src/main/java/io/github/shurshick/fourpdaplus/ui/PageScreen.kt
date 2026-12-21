@@ -73,6 +73,8 @@ import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.Attachment
 import io.github.shurshick.fourpdaplus.data.attachmentLink
 import io.github.shurshick.fourpdaplus.data.topicId
+import io.github.shurshick.fourpdaplus.data.LocalNote
+import io.github.shurshick.fourpdaplus.data.topicNote
 import io.github.shurshick.fourpdaplus.data.reputationPage
 import io.github.shurshick.fourpdaplus.data.qmsPage
 import org.jsoup.nodes.Entities
@@ -88,6 +90,8 @@ internal fun PageScreen(
     resume: (PageKey) -> Unit,
     share: (PageKey) -> Unit,
     favorite: (String) -> Unit,
+    notes: (String, String) -> Unit,
+    addNote: (LocalNote) -> Unit,
     search: (String?, String?) -> Unit,
     searchAuthor: (String, Boolean) -> Unit,
     compose: (ComposerTarget) -> Unit,
@@ -173,6 +177,7 @@ internal fun PageScreen(
                                 DropdownMenuItem(text = { Text("Поделиться ссылкой") }, onClick = { menu = false; share(entry.key) })
                                 topicId(entry.key.url)?.let { topic ->
                                     DropdownMenuItem(text = { Text("Избранное") }, onClick = { menu = false; favorite(topic) })
+                                    DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { menu = false; notes(topic, entry.title) })
                                     DropdownMenuItem(text = { Text("Вложения") }, onClick = { menu = false; openAttachments(topic) })
                                 }
                             }
@@ -240,6 +245,11 @@ internal fun PageScreen(
                                 onClick = { topicMenu = false; viewModel.refresh() })
                             topicId(key.url)?.let { id ->
                                 DropdownMenuItem(text = { Text("Избранное") }, onClick = { topicMenu = false; favorite(id) })
+                                DropdownMenuItem(text = { Text("Добавить заметку") }, onClick = {
+                                    topicMenu = false
+                                    addNote(topicNote(id, content.title))
+                                })
+                                DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { topicMenu = false; notes(id, content.title) })
                                 DropdownMenuItem(text = { Text("Поиск по теме") }, onClick = { topicMenu = false; search(null, id) })
                                 DropdownMenuItem(text = { Text("Кто писал") }, onClick = {
                                     topicMenu = false
@@ -281,7 +291,9 @@ internal fun PageScreen(
                         val post = command?.substringAfterLast('-')?.takeIf { it.toLongOrNull() != null }
                         val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
                         val topic = topicId(key.url)
-                        if (post != null && parent != null && topic != null &&
+                        if (post != null && topic != null && command.startsWith("fp-note-")) {
+                            addNote(topicNote(topic, content.title, post))
+                        } else if (post != null && parent != null && topic != null &&
                             (command.startsWith("fp-quote-") || command.startsWith("fp-edit-"))) {
                             compose(ComposerTarget(if (command.startsWith("fp-edit-")) PostMode.Edit else PostMode.Quote,
                                 parent, topic, post))
@@ -425,11 +437,12 @@ internal fun TopicOverflow(
     expanded: Boolean,
     setExpanded: (Boolean) -> Unit,
     enabled: Boolean = true,
+    description: String = "Меню темы",
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     IconButton(onClick = { setExpanded(true) }, enabled = enabled) {
-        Icon(painterResource(R.drawable.ic_more_vert), "Меню темы",
+        Icon(painterResource(R.drawable.ic_more_vert), description,
             tint = if (unread) colors.primary else colors.onSurfaceVariant)
     }
     DropdownMenu(expanded, onDismissRequest = { setExpanded(false) }, content = content)

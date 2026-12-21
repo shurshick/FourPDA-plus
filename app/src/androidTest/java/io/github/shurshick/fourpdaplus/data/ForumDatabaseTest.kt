@@ -34,6 +34,8 @@ class ForumDatabaseTest {
             db.history().put(TopicVisit("account-a", "313", "Тема", topic.url, 4))
             assertNull(db.history().get("account-b", "313"))
             assertEquals(topic.url, db.history().get("account-a", "313")?.url)
+            db.notes().insert(LocalNote(title = "Заметка после обновления", topicId = "313"))
+            assertEquals("Заметка после обновления", db.notes().all().single().title)
         } finally {
             db.close()
             context.deleteDatabase(name)

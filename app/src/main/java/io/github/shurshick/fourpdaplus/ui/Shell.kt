@@ -80,6 +80,8 @@ import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.topicId
 import io.github.shurshick.fourpdaplus.data.qmsPage
+import io.github.shurshick.fourpdaplus.data.LocalNote
+import io.github.shurshick.fourpdaplus.data.noteId
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -133,6 +135,7 @@ internal fun Shell(
     val toolbarTitle = section?.title ?: when (route) {
         "account" -> "Аккаунт"
         "alerts" -> "Уведомления"
+        "notes?topic={topic}&title={title}" -> "Заметки"
         "history" -> "История форума"
         "diagnostics" -> "Соединение"
         "attachments/{topic}", "file/{url}" -> "Вложения"
@@ -202,6 +205,10 @@ internal fun Shell(
                                 Icon(painterResource(R.drawable.ic_more_vert), "Меню форума")
                             }
                             DropdownMenu(forumMenu, onDismissRequest = { forumMenu = false }) {
+                                DropdownMenuItem(text = { Text("Заметки") }, onClick = {
+                                    forumMenu = false
+                                    nav.navigate("notes")
+                                })
                                 DropdownMenuItem(text = { Text("Администрация") }, onClick = {
                                     forumMenu = false
                                     nav.openPage(Site.leaders)
@@ -247,6 +254,7 @@ internal fun Shell(
                         { nav.navigate("attachments/$it") },
                         { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
                         { sharePage(context, it) },
+                        { topic, title -> nav.openNotes(topic, title) },
                     )
                 }
                 composable("compose/{mode}/{forum}/{topic}/{post}") { entry ->
@@ -271,6 +279,18 @@ internal fun Shell(
                         }
                     }
                 }
+                composable(
+                    "notes?topic={topic}&title={title}",
+                    arguments = listOf(
+                        navArgument("topic") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    ),
+                ) { entry ->
+                    val topic = entry.arguments?.getString("topic")?.takeIf(::noteId)
+                    val title = entry.arguments?.getString("title").orEmpty()
+                    val factory = viewModelFactory { initializer { NotesModel(app.notes, app.notesBackup, topic, title) } }
+                    NotesScreen(viewModel(factory = factory), app.notes, { nav.openPage(it) }, openExternal)
+                }
                 composable("history") {
                     HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
                 }
@@ -290,7 +310,7 @@ internal fun Shell(
                 }
                 composable(Section.Settings.name) {
                     PreferencesList(theme, account?.name, { nav.navigate("diagnostics") },
-                        { nav.navigate("account") }, { nav.navigate("alerts") }) {
+                        { nav.navigate("account") }, { nav.navigate("alerts") }, { nav.navigate("notes") }) {
                         scope.launch {
                             try {
                                 onTheme(it)
@@ -347,6 +367,10 @@ internal fun Shell(
     }
 }
 
+private fun NavController.openNotes(topic: String, title: String) {
+    navigate("notes?topic=$topic&title=${Uri.encode(title.take(250))}")
+}
+
 private fun NavController.openPage(key: PageKey) {
     if (key.kind == PageKind.Attachment) {
         navigate("file/${Uri.encode(key.url)}") { launchSingleTop = true }
@@ -389,6 +413,12 @@ private fun RemotePage(
     val repository = remember(app, active) { active?.let(app::forumPages) ?: app.pages }
     val factory = remember(key, repository) { viewModelFactory { initializer { PageViewModel(key, repository) } } }
     var selected by remember { mutableStateOf<String?>(null) }
+    var newNote by remember { mutableStateOf<LocalNote?>(null) }
+    newNote?.let { note ->
+        NoteEditorDialog(note, app.notes, onClose = { newNote = null }) {
+            Toast.makeText(context, "Заметка сохранена", Toast.LENGTH_SHORT).show()
+        }
+    }
     PageScreen(
         viewModel(key = "page-${active?.http?.hashCode()}", factory = factory), key, { nav.openPage(it) }, openExternal,
         openAttachments = { nav.navigate("attachments/$it") },
@@ -396,6 +426,8 @@ private fun RemotePage(
         resume = { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
         share = { sharePage(context, it) },
         favorite = { if (favorites == null) nav.navigate("account") else selected = it },
+        notes = { topic, title -> nav.openNotes(topic, title) },
+        addNote = { newNote = it },
         search = { forum, topic -> nav.navigate("search/${forum ?: "0"}/${topic ?: "0"}") },
         searchAuthor = { author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts") },
         compose = { target -> nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}") },
@@ -530,12 +562,14 @@ private fun PreferencesList(
     openDiagnostics: () -> Unit,
     openAccount: () -> Unit,
     openAlerts: () -> Unit,
+    openNotes: () -> Unit,
     select: (ThemeChoice) -> Unit,
 ) {
     var showThemes by remember { mutableStateOf(false) }
     LazyColumn {
         item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", openAccount) }
         item { CatalogRow("Уведомления", "QMS, упоминания и избранное", openAlerts) }
+        item { CatalogRow("Заметки и резервные копии", "Импорт и экспорт заметок SQLite", openNotes) }
         item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", openDiagnostics) }
     }

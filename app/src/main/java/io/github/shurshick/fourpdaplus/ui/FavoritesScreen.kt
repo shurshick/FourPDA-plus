@@ -183,6 +183,7 @@ internal fun FavoritesScreen(
     openAttachments: (String) -> Unit,
     resume: (PageKey) -> Unit,
     share: (PageKey) -> Unit,
+    openNotes: (String, String) -> Unit,
 ) {
     if (model == null) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -246,6 +247,7 @@ internal fun FavoritesScreen(
                         item.forum?.let { target -> MenuAction("Открыть раздел", { menu = false }) { open(target) } }
                         topicId(item.entry.key.url)?.let { topic ->
                             MenuAction("Вложения", { menu = false }) { openAttachments(topic) }
+                            MenuAction("Заметки темы", { menu = false }) { openNotes(topic, item.entry.title) }
                             MenuAction("Подписка", { menu = false }) { subscribe = item }
                         }
                         MenuAction(if (item.pinned) "Открепить" else "Закрепить", { menu = false }) {

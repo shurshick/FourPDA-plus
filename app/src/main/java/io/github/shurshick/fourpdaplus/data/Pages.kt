@@ -171,6 +171,8 @@ internal class FourPdaParser : PageParser {
             if (id != null) {
                 val actions = section.appendElement("footer")
                 actions.appendElement("a").attr("href", "#fp-quote-$id").text("Цитата")
+                actions.appendText(" · ")
+                actions.appendElement("a").attr("href", "#fp-note-$id").text("Заметка")
                 if (row?.select("a[href]")?.any { link ->
                     validPostLink(doc.location(), link.attr("href"))?.let {
                         it.queryParameter("p") == id &&

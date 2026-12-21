@@ -1,6 +1,7 @@
 package io.github.shurshick.fourpdaplus.data
 
 import android.database.sqlite.SQLiteException
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -33,12 +34,17 @@ internal interface PageCache {
     suspend fun trim()
 }
 
-@Database(entities = [CachedPage::class, TopicVisit::class, PostDraft::class, FavoriteSnapshot::class], version = 2)
+@Database(
+    entities = [CachedPage::class, TopicVisit::class, PostDraft::class, FavoriteSnapshot::class, LocalNote::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
+)
 internal abstract class PublicDatabase : RoomDatabase() {
     abstract fun pages(): PageCache
     abstract fun history(): TopicHistory
     abstract fun drafts(): PostDrafts
     abstract fun favorites(): FavoritesCache
+    abstract fun notes(): NotesDao
 }
 
 internal val historyMigration = object : Migration(1, 2) {
