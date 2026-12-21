@@ -16,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+internal const val SITE_USER_AGENT = "FourPDA+/0.2 (Android)"
 private const val MAX_PAGE = 4L * 1024 * 1024
 
 enum class PageKind { Feed, Article, Forum, Topic }
@@ -72,25 +73,28 @@ sealed interface FetchResult {
     data class Failed(val failure: LoadFailure) : FetchResult
 }
 
-internal class SiteHttp(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
-        .followSslRedirects(false)
-        .eventListenerFactory { it.request().tag(NetworkTrace::class.java) ?: okhttp3.EventListener.NONE }
-        .addNetworkInterceptor { chain ->
-            if (!Site.allowed(chain.request().url)) throw IOException("Unexpected page origin")
-            chain.proceed(chain.request())
-        }.build(),
-) {
+internal fun siteConnection(): OkHttpClient = OkHttpClient.Builder()
+    .eventListenerFactory { it.request().tag(NetworkTrace::class.java) ?: okhttp3.EventListener.NONE }
+    .build()
+
+internal fun pageClient(connection: OkHttpClient): OkHttpClient = connection.newBuilder()
+    .connectTimeout(5, TimeUnit.SECONDS)
+    .readTimeout(8, TimeUnit.SECONDS)
+    .callTimeout(12, TimeUnit.SECONDS)
+    .followSslRedirects(false)
+    .addNetworkInterceptor { chain ->
+        if (!Site.allowed(chain.request().url)) throw IOException("Unexpected page origin")
+        chain.proceed(chain.request())
+    }.build()
+
+internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnection())) {
     suspend fun get(url: String, trace: NetworkTrace? = null): FetchResult = suspendCancellableCoroutine { continuation ->
         val started = System.nanoTime()
         fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
         val request = Request.Builder()
             .url(url.toHttpUrl())
             .tag(NetworkTrace::class.java, trace)
-            .header("User-Agent", "FourPDA+/0.1 (Android)")
+            .header("User-Agent", SITE_USER_AGENT)
             .header("Accept", "text/html,application/xhtml+xml")
             .build()
         val call = client.newCall(request)

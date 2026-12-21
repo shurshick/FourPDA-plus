@@ -52,6 +52,7 @@ import androidx.navigation.compose.rememberNavController
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.R
 import io.github.shurshick.fourpdaplus.data.ForumSection
+import io.github.shurshick.fourpdaplus.data.attachmentLink
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.Site
@@ -126,6 +127,17 @@ internal fun Shell(app: FourPdaApp, theme: ThemeChoice, onTheme: suspend (ThemeC
                 composable("catalog/{parent}") { entry ->
                     Catalog(app, entry.arguments?.getString("parent"), { nav.navigate("catalog/$it") }, { nav.openPage(it) })
                 }
+                composable("attachments/{topic}") { entry ->
+                    val topic = requireNotNull(entry.arguments?.getString("topic"))
+                    val factory = viewModelFactory { initializer { AttachmentsModel(topic, null, app.downloads, app.http, app.downloader) } }
+                    AttachmentsScreen(viewModel(factory = factory), { nav.openPage(it) }, openExternal)
+                }
+                composable("file/{url}") { entry ->
+                    val url = requireNotNull(entry.arguments?.getString("url"))
+                    val file = requireNotNull(attachmentLink(Site.HOME, url, ""))
+                    val factory = viewModelFactory { initializer { AttachmentsModel(null, file, app.downloads, app.http, app.downloader) } }
+                    AttachmentsScreen(viewModel(factory = factory), { nav.openPage(it) }, openExternal)
+                }
                 composable("page/{kind}/{url}") { entry ->
                     val kind = PageKind.valueOf(requireNotNull(entry.arguments?.getString("kind")))
                     val url = requireNotNull(entry.arguments?.getString("url"))
@@ -145,7 +157,11 @@ private fun NavController.openPage(key: PageKey) {
 @Composable
 private fun RemotePage(app: FourPdaApp, key: PageKey, nav: NavController, openExternal: (String) -> Unit) {
     val factory = remember(key) { viewModelFactory { initializer { PageViewModel(key, app.pages) } } }
-    PageScreen(viewModel(factory = factory), key, { nav.openPage(it) }, openExternal)
+    PageScreen(
+        viewModel(factory = factory), key, { nav.openPage(it) }, openExternal,
+        openAttachments = { nav.navigate("attachments/$it") },
+        openFile = { nav.navigate("file/${Uri.encode(it.url.toString())}") },
+    )
 }
 
 private val categories = listOf(

@@ -25,6 +25,8 @@ internal class NetworkTrace : EventListener() {
     @Synchronized
     fun lines(): List<String> = events.toList()
 
+    fun rejectedHost(host: String) = add("Переход отклонён · $host")
+
     override fun cacheHit(call: Call, response: Response) = add("HTTP-кеш")
     override fun dnsStart(call: Call, domainName: String) = add("DNS $domainName")
     override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) =

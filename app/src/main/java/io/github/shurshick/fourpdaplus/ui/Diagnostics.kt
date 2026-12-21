@@ -131,13 +131,18 @@ private fun network(context: Context): String {
 
 private fun share(context: Context, state: DiagnosticsState) {
     val report = buildString {
-        appendLine("FourPDA+ · Android API ${Build.VERSION.SDK_INT} · ${state.network}")
+        appendLine(state.network)
         for (probe in state.results) {
             appendLine()
             appendLine(probe.title)
             probe.lines.forEach { appendLine(it) }
         }
     }
-    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+    shareNetworkReport(context, report)
+}
+
+internal fun shareNetworkReport(context: Context, report: String) {
+    val header = "FourPDA+ · Android API ${Build.VERSION.SDK_INT}\n"
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, header + report)
     context.startActivity(Intent.createChooser(intent, "Отчёт FourPDA+"))
 }

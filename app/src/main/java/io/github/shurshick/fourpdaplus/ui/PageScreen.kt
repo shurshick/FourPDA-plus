@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +43,9 @@ import io.github.shurshick.fourpdaplus.data.LoadFailure
 import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.Site
+import io.github.shurshick.fourpdaplus.data.Attachment
+import io.github.shurshick.fourpdaplus.data.attachmentLink
+import io.github.shurshick.fourpdaplus.data.topicId
 import org.jsoup.nodes.Entities
 
 @Composable
@@ -50,6 +54,8 @@ internal fun PageScreen(
     key: PageKey,
     navigate: (PageKey) -> Unit,
     openExternal: (String) -> Unit,
+    openAttachments: (String) -> Unit,
+    openFile: (Attachment) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val browser = { openExternal(key.url) }
@@ -80,17 +86,23 @@ internal fun PageScreen(
                 }
             }
             is Page.Reader -> {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = viewModel::refresh, enabled = !state.loading) {
                         Text(if (state.loading) "Обновляем…" else "Обновить")
                     }
+                    topicId(key.url)?.let { id -> TextButton(onClick = { openAttachments(id) }) { Text("Вложения") } }
                     TextButton(onClick = browser) { Text("В браузере") }
                 }
                 Reader(
                     content, key,
                     { link ->
+                        val file = attachmentLink(key.url, link, "")
                         val destination = Site.link(key.url, link)?.let(Site::destination)
-                        if (destination != null) navigate(destination) else openExternal(link)
+                        when {
+                            file != null -> openFile(file)
+                            destination != null -> navigate(destination)
+                            else -> openExternal(link)
+                        }
                     },
                     Modifier.weight(1f).fillMaxWidth(),
                 )
