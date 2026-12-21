@@ -1,9 +1,6 @@
 package io.github.shurshick.fourpdaplus.ui
 
-import android.annotation.SuppressLint
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
@@ -42,22 +38,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.shurshick.fourpdaplus.R
@@ -70,7 +65,7 @@ import io.github.shurshick.fourpdaplus.data.TopicFilter
 import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.ComposerTarget
 import io.github.shurshick.fourpdaplus.data.PostMode
-import io.github.shurshick.fourpdaplus.data.postTarget
+import io.github.shurshick.fourpdaplus.data.POST_MENU_PARAMETER
 import io.github.shurshick.fourpdaplus.data.forumHome
 import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
@@ -82,7 +77,8 @@ import io.github.shurshick.fourpdaplus.data.LocalNote
 import io.github.shurshick.fourpdaplus.data.topicNote
 import io.github.shurshick.fourpdaplus.data.reputationPage
 import io.github.shurshick.fourpdaplus.data.qmsPage
-import org.jsoup.nodes.Entities
+import io.github.shurshick.fourpdaplus.data.qmsThreadUrl
+import kotlinx.coroutines.flow.drop
 
 @Composable
 internal fun PageScreen(
@@ -90,6 +86,7 @@ internal fun PageScreen(
     key: PageKey,
     navigate: (PageKey) -> Unit,
     openExternal: (String) -> Unit,
+    back: () -> Unit,
     openAttachments: (String) -> Unit,
     openFile: (Attachment) -> Unit,
     resume: (PageKey) -> Unit,
@@ -121,15 +118,88 @@ internal fun PageScreen(
     var filters by remember { mutableStateOf(false) }
     var confirmRead by remember { mutableStateOf(false) }
     var topicMenu by remember { mutableStateOf(false) }
+    var postMenu by rememberSaveable(key.url) { mutableStateOf<String?>(null) }
     var readers by remember { mutableStateOf<List<Entry>?>(null) }
     var pageFiles by remember { mutableStateOf<List<Attachment>?>(null) }
     var showFind by remember { mutableStateOf(false) }
-    var findText by remember { mutableStateOf("") }
+    val query = remember { TextFieldState() }
     var reader: WebView? by remember { mutableStateOf(null) }
     val url = Site.link(key.url, key.url)
     val forumId = url?.queryParameter("showforum")
     val profileId = url?.queryParameter("showuser")?.takeIf { key.kind == PageKind.Profile }
-    Column(Modifier.fillMaxSize()) {
+    val topic = topicId(key.url).takeIf { key.kind == PageKind.Topic }
+    val chatRoute = key.kind == PageKind.Qms && qmsThreadUrl(key.url)
+    val page = state.value as? Page.Reader
+    val chat = state.value as? Page.QmsChat
+    val onReaderReady: (WebView?) -> Unit = { view ->
+        reader = view
+        if (showFind && query.text.isNotBlank()) view?.findAllAsync(query.text.toString())
+    }
+    fun closeFind() {
+        showFind = false
+        query.clearText()
+        reader?.clearMatches()
+    }
+    LaunchedEffect(reader, showFind) {
+        if (showFind) snapshotFlow { query.text.toString() }.collect { text ->
+            if (text.isBlank()) reader?.clearMatches() else reader?.findAllAsync(text)
+        }
+    }
+    LaunchedEffect(viewModel, chatRoute) {
+        if (chatRoute) snapshotFlow { viewModel.qmsDraft.text.toString() }.drop(1).collect { viewModel.clearQmsError() }
+    }
+    Column(Modifier.fillMaxSize().then(if (chatRoute || showFind) Modifier.imePadding() else Modifier)) {
+        if (topic != null || chatRoute) {
+            ReaderBar(page?.title ?: chat?.reader?.title ?: if (chatRoute) "Диалог QMS" else "Тема", back) {
+                val parent = page?.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
+                if (topic != null && parent != null) IconButton(onClick = {
+                    compose(ComposerTarget(PostMode.Reply, parent, topic, null))
+                }) { Icon(painterResource(R.drawable.ic_chat), "Ответить") }
+                if (topic != null) IconButton(onClick = { openAttachments(topic) }) {
+                    Icon(painterResource(R.drawable.ic_attachment), "Вложения")
+                }
+                if (chatRoute) IconButton(
+                    onClick = viewModel::refresh, enabled = !state.loading && !state.qmsSending,
+                    modifier = Modifier.semantics { contentDescription = "Обновить диалог" },
+                ) { Icon(painterResource(R.drawable.ic_refresh), null) }
+                Box {
+                    TopicOverflow(false, topicMenu, { topicMenu = it }, description = if (chatRoute) "Меню диалога" else "Меню темы") {
+                        if (topic != null) {
+                            MenuAction("Обновить", { topicMenu = false }, viewModel::refresh)
+                            if (page != null) {
+                                MenuAction("Избранное", { topicMenu = false }) { favorite(topic) }
+                                MenuAction("Добавить заметку", { topicMenu = false }) { addNote(topicNote(topic, page.title)) }
+                                MenuAction("Заметки темы", { topicMenu = false }) { notes(topic, page.title) }
+                                MenuAction("Поиск по теме", { topicMenu = false }) { search(null, topic) }
+                                MenuAction("Кто писал", { topicMenu = false }) {
+                                    val writersUrl = forumHome.newBuilder().addQueryParameter("act", "Stats")
+                                        .addQueryParameter("CODE", "who").addQueryParameter("t", topic).build()
+                                    navigate(PageKey(PageKind.Writers, writersUrl.toString()))
+                                }
+                                MenuAction("Кто читает", { topicMenu = false }) { readers = page.readers }
+                                page.forum?.let { forum ->
+                                    MenuAction("Открыть раздел", { topicMenu = false }) { navigate(forum) }
+                                }
+                                if (page.pageFiles.isNotEmpty()) MenuAction("Файлы страницы", { topicMenu = false }) {
+                                    pageFiles = page.pageFiles.mapNotNull { attachmentLink(key.url, it, "") }
+                                }
+                            }
+                            MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
+                            MenuAction("В браузере", { topicMenu = false }, browser)
+                        } else {
+                            url?.queryParameter("mid")?.let { member ->
+                                MenuAction("Профиль собеседника", { topicMenu = false }) { navigate(Site.profile(member)) }
+                            }
+                            if (chat != null) MenuAction("К последним сообщениям", { topicMenu = false }) { reader?.pageDown(true) }
+                        }
+                        if (page != null || chat != null) MenuAction("Найти на странице", { topicMenu = false }) {
+                            if (showFind) closeFind() else showFind = true
+                        }
+                    }
+                }
+            }
+        }
+        if (showFind) ReaderFindBar(query, { reader?.findNext(it) }, ::closeFind)
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         val failure = state.failure
         if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
@@ -214,108 +284,36 @@ internal fun PageScreen(
                 browser = browser, share = { share(key) },
             )
             is Page.Reputation -> ReputationList(content, key, navigate, viewModel::refresh, state.loading)
-            is Page.QmsChat -> Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
-                FlowRow(Modifier.padding(horizontal = 12.dp)) {
-                    url?.queryParameter("mid")?.let { member ->
-                        TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
-                    }
-                    IconButton(onClick = viewModel::refresh, enabled = !state.loading && !state.qmsSending) {
-                        Icon(painterResource(R.drawable.ic_refresh), "Обновить диалог")
-                    }
-                }
-                Reader(content.reader, key, { href ->
-                    val target = Site.link(key.url, href)?.let(Site::destination)
-                    if (target == null) openExternal(href) else navigate(target)
-                }, Modifier.weight(1f).fillMaxWidth(), {})
-                if (content.canReply) Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column {
-                    state.qmsError?.let {
-                        Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
-                    }
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                            OutlinedTextField(state.qmsDraft, viewModel::qmsText, Modifier.weight(1f),
-                                enabled = !state.qmsSending, label = { Text("Сообщение QMS") },
-                                shape = MaterialTheme.shapes.large, minLines = 1, maxLines = 4)
-                            FilledIconButton(onClick = viewModel::sendQms,
-                                enabled = !state.loading && !state.qmsSending && state.qmsDraft.isNotBlank(),
-                                modifier = Modifier.padding(bottom = 4.dp)) {
-                                Icon(painterResource(R.drawable.ic_send), "Отправить")
-                            }
-                        }
-                        if (state.qmsSending) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
+            is Page.QmsChat -> {
+                Reader(
+                    content.reader, key, { href ->
+                        val target = Site.link(key.url, href)?.let(Site::destination)
+                        if (target == null) openExternal(href) else navigate(target)
+                    }, Modifier.weight(1f).fillMaxWidth(), showTitle = false, followLatest = state.qmsSent,
+                    onReady = onReaderReady,
+                )
+                if (content.canReply) {
+                    QmsComposer(viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError, viewModel::sendQms)
                 }
             }
             is Page.Reader -> {
-                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-
-                    topicId(key.url)?.let { id ->
-                        val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
-                        if (parent != null) TextButton(onClick = {
-                            compose(ComposerTarget(PostMode.Reply, parent, id, null))
-                        }) { Text("Ответить") }
-                        TextButton(onClick = { openAttachments(id) }) { Text("Вложения") }
-                    }
-                    Box {
-                        TextButton(onClick = { topicMenu = true }) { Text("Ещё") }
-                        DropdownMenu(topicMenu, onDismissRequest = { topicMenu = false }) {
-                            DropdownMenuItem(text = { Text("Обновить") }, enabled = !state.loading,
-                                onClick = { topicMenu = false; viewModel.refresh() })
-                            topicId(key.url)?.let { id ->
-                                DropdownMenuItem(text = { Text("Избранное") }, onClick = { topicMenu = false; favorite(id) })
-                                DropdownMenuItem(text = { Text("Добавить заметку") }, onClick = {
-                                    topicMenu = false
-                                    addNote(topicNote(id, content.title))
-                                })
-                                DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { topicMenu = false; notes(id, content.title) })
-                                DropdownMenuItem(text = { Text("Поиск по теме") }, onClick = { topicMenu = false; search(null, id) })
-                                DropdownMenuItem(text = { Text("Кто писал") }, onClick = {
-                                    topicMenu = false
-                                    val url = forumHome.newBuilder().addQueryParameter("act", "Stats")
-                                        .addQueryParameter("CODE", "who").addQueryParameter("t", id).build()
-                                    navigate(PageKey(PageKind.Writers, url.toString()))
-                                })
-                                DropdownMenuItem(text = { Text("Кто читает") }, onClick = { topicMenu = false; readers = content.readers })
-                            }
-                            content.forum?.let { forum ->
-                                DropdownMenuItem(text = { Text("Открыть раздел") }, onClick = { topicMenu = false; navigate(forum) })
-                            }
-                            if (content.pageFiles.isNotEmpty()) DropdownMenuItem(text = { Text("Файлы страницы") }, onClick = {
-                                topicMenu = false
-                                pageFiles = content.pageFiles.mapNotNull { attachmentLink(key.url, it, "") }
-                            })
-                            DropdownMenuItem(text = { Text("Найти на странице") }, onClick = {
-                                topicMenu = false
-                                showFind = !showFind
-                                if (!showFind) { findText = ""; reader?.clearMatches() }
-                            })
-                            DropdownMenuItem(text = { Text("Поделиться ссылкой") }, onClick = { topicMenu = false; share(key) })
-                            DropdownMenuItem(text = { Text("В браузере") }, onClick = { topicMenu = false; browser() })
+                if (topic == null) Box {
+                    TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
+                        MenuAction("Обновить", { topicMenu = false }, viewModel::refresh)
+                        MenuAction("Найти на странице", { topicMenu = false }) {
+                            if (showFind) closeFind() else showFind = true
                         }
+                        MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
+                        MenuAction("В браузере", { topicMenu = false }, browser)
                     }
-                }
-                if (showFind) FlowRow(Modifier.padding(horizontal = 12.dp)) {
-                    OutlinedTextField(findText, { text ->
-                        findText = text
-                        if (text.isBlank()) reader?.clearMatches() else reader?.findAllAsync(text)
-                    }, label = { Text("Найти на странице") }, singleLine = true)
-                    TextButton(onClick = { reader?.findNext(false) }) { Text("Предыдущий") }
-                    TextButton(onClick = { reader?.findNext(true) }) { Text("Следующий") }
                 }
                 Reader(
                     content, key,
                     { link ->
-                        val command = Site.link(key.url, link)?.fragment
-                        val post = command?.substringAfterLast('-')?.takeIf { it.toLongOrNull() != null }
-                        val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
-                        val topic = topicId(key.url)
-                        if (post != null && topic != null && command.startsWith("fp-note-")) {
-                            addNote(topicNote(topic, content.title, post))
-                        } else if (post != null && parent != null && topic != null &&
-                            (command.startsWith("fp-quote-") || command.startsWith("fp-edit-"))) {
-                            compose(ComposerTarget(if (command.startsWith("fp-edit-")) PostMode.Edit else PostMode.Quote,
-                                parent, topic, post))
+                        val post = Site.link(key.url, link)?.takeIf { it.queryParameter("showtopic") == topic }
+                            ?.queryParameter(POST_MENU_PARAMETER)?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
+                        if (topic != null && post != null) {
+                            postMenu = post
                         } else {
                             val file = attachmentLink(key.url, link, "")
                             val destination = Site.link(key.url, link)?.let(Site::destination)
@@ -327,7 +325,8 @@ internal fun PageScreen(
                         }
                     },
                     Modifier.weight(1f).fillMaxWidth(),
-                    onReady = { reader = it },
+                    showTitle = topic == null,
+                    onReady = onReaderReady,
                 )
                 if (content.pager != null) PageNavigation(content.pager, navigate)
                 else if (content.previous != null || content.next != null) {
@@ -348,6 +347,28 @@ internal fun PageScreen(
             }
             null -> Unit
         }
+    }
+    val post = postMenu
+    if (post != null && page != null && topic != null) {
+        val parent = page.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
+        val close = { postMenu = null }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Сообщение") },
+            text = {
+                Column {
+                    if (parent != null) MenuAction("Цитата", close) {
+                        compose(ComposerTarget(PostMode.Quote, parent, topic, post))
+                    }
+                    MenuAction("Заметка", close) { addNote(topicNote(topic, page.title, post)) }
+                    MenuAction("Ссылка на сообщение", close) { topicNote(topic, page.title, post).postPage()?.let(share) }
+                    if (parent != null && post in page.editablePosts) MenuAction("Редактировать", close) {
+                        compose(ComposerTarget(PostMode.Edit, parent, topic, post))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        )
     }
     if (confirmRead && forumId != null) AlertDialog(
         onDismissRequest = { confirmRead = false },
@@ -521,74 +542,3 @@ internal fun Failure(failure: LoadFailure, cached: Boolean, retry: () -> Unit, b
         }
     }
 }
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-internal fun Reader(page: Page.Reader, key: PageKey, onLink: (String) -> Unit, modifier: Modifier, onReady: (WebView?) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val background = colors.background.toArgb()
-    val text = colors.onBackground.toArgb()
-    val link = colors.primary.toArgb()
-    val qmsStyle = if (key.kind == PageKind.Qms) """
-        body { padding: 8px 12px 15px; font-size: .94rem; }
-        h1 { font-size: 1.08rem; margin: 4px 0 10px; }
-        .qms-date { color: ${colors.onSurfaceVariant.toArgb().css()}; text-align: center; font-size: .77rem; margin: 10px 0; }
-        .qms-message { box-sizing: border-box; width: fit-content; max-width: 88%; min-width: 7ch; border: 0;
-          border-radius: 12px 12px 12px 3px; padding: 8px 11px; margin: 3px auto 7px 0;
-          background: ${colors.surfaceVariant.toArgb().css()}; color: ${colors.onSurface.toArgb().css()}; line-height: 1.45; }
-        .qms-message header { font-size: .73rem; margin-bottom: 3px; }
-        .qms-message.qms-sent { border-radius: 12px 12px 3px 12px; margin: 3px 0 7px auto;
-          background: ${colors.primaryContainer.toArgb().css()}; color: ${colors.onPrimaryContainer.toArgb().css()}; }
-    """.trimIndent() else ""
-    val html = """
-        <!doctype html><html lang="ru"><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline'; form-action 'none'">
-        <style>
-        :root { color-scheme: ${if (colors.background.luminance() < 0.3f) "dark" else "light"} }
-        body { margin: 0 auto; padding: 8px 16px 24px; max-width: 70ch; font: 1rem/1.55 sans-serif;
-          background: ${background.css()}; color: ${text.css()}; overflow-wrap: anywhere }
-        h1 { font-size: 1.4rem; line-height: 1.23; margin: 4px 0 14px } a { color: ${link.css()} }
-        img, table { max-width: 100% } img { height: auto } pre { white-space: pre-wrap }
-        section { margin: 8px 0; padding: 8px 0; border-top: 1px solid ${colors.outlineVariant.toArgb().css()} }
-        header { font-weight: bold; opacity: .9 } details { margin: 8px 0; padding: 8px; border: 1px solid; border-radius: 6px }
-        summary { cursor: pointer } blockquote { margin-left: 0; border-left: 3px solid ${link.css()}; padding-left: 12px }
-        $qmsStyle
-        </style></head><body><h1>${Entities.escape(page.title)}</h1>${page.html}</body></html>
-    """.trimIndent()
-    AndroidView(
-        factory = { context ->
-            WebView(context).apply {
-                // The view renders sanitized HTML with a CSP that blocks scripts. The app only runs the fixed anchor scroll.
-                settings.javaScriptEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            }
-        },
-        modifier = modifier,
-        onRelease = { onReady(null); it.destroy() },
-        update = { view ->
-            view.setBackgroundColor(background)
-            view.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) {
-                    val post = page.target ?: postTarget(key.url)
-                    if (post != null && post.all(Char::isDigit)) {
-                        view.evaluateJavascript("document.getElementById('entry$post')?.scrollIntoView()", null)
-                    }
-                    onReady(view)
-                }
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (request.isForMainFrame) onLink(request.url.toString())
-                    return true
-                }
-            }
-            if (view.tag != html) {
-                view.tag = html
-                view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", key.url)
-            }
-        },
-    )
-}
-
-private fun Int.css(): String = "#" + (this and 0xFFFFFF).toString(16).padStart(6, '0')

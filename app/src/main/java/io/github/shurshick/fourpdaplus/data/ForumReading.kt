@@ -54,6 +54,8 @@ internal fun forumPager(doc: Document, kind: PageKind, matches: ((HttpUrl) -> Bo
     return if (pager.last == null && count != null) pager.copy(last = pager.key(count)) else pager
 }
 
+internal const val POST_MENU_PARAMETER = "fp_post"
+
 internal fun postTarget(url: String): String? = Site.link(url, url)?.let { link ->
     link.fragment?.removePrefix("entry")?.takeIf { it.matches(Regex("""\d{1,15}""")) }
         ?: link.queryParameter("p")?.takeIf { it.matches(Regex("""\d{1,15}""")) }

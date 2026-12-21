@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +81,7 @@ import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.topicId
 import io.github.shurshick.fourpdaplus.data.qmsPage
+import io.github.shurshick.fourpdaplus.data.qmsThreadUrl
 import io.github.shurshick.fourpdaplus.data.LocalNote
 import io.github.shurshick.fourpdaplus.data.noteId
 import java.io.IOException
@@ -132,6 +134,8 @@ internal fun Shell(
     val route = current?.destination?.route
     val section = Section.entries.firstOrNull { it.name == route }
     val pageKind = current?.arguments?.getString("kind")
+    val compactReader = pageKind == PageKind.Topic.name ||
+        pageKind == PageKind.Qms.name && current?.arguments?.getString("url")?.let(::qmsThreadUrl) == true
     val toolbarTitle = section?.title ?: when (route) {
         "account" -> "Аккаунт 4PDA"
         "alerts" -> "Уведомления"
@@ -193,7 +197,7 @@ internal fun Shell(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
+            if (!compactReader) TopAppBar(
                 title = { Text(toolbarTitle, fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
@@ -246,7 +250,7 @@ internal fun Shell(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
             NavHost(nav, Section.News.name, Modifier.widthIn(max = 840.dp).fillMaxSize(),
                 enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
                 popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None },
@@ -431,6 +435,7 @@ private fun RemotePage(
     }
     PageScreen(
         viewModel(key = "page-${active?.http?.hashCode()}", factory = factory), key, { nav.openPage(it) }, openExternal,
+        back = { nav.popBackStack() },
         openAttachments = { nav.navigate("attachments/$it") },
         openFile = { nav.navigate("file/${Uri.encode(it.url.toString())}") },
         resume = { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },

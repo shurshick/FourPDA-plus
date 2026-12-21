@@ -1,0 +1,158 @@
+package io.github.shurshick.fourpdaplus.ui
+
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
+import io.github.shurshick.fourpdaplus.data.Page
+import io.github.shurshick.fourpdaplus.data.PageKey
+import io.github.shurshick.fourpdaplus.data.PageKind
+import io.github.shurshick.fourpdaplus.data.postTarget
+import org.jsoup.nodes.Entities
+
+private data class ReaderDocument(val html: String, val followLatest: Int)
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+internal fun Reader(
+    page: Page.Reader,
+    key: PageKey,
+    onLink: (String) -> Unit,
+    modifier: Modifier,
+    onReady: (WebView?) -> Unit,
+    showTitle: Boolean = true,
+    followLatest: Int = 0,
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = colors.background.toArgb()
+    val ink = colors.onBackground.toArgb().css()
+    val link = colors.primary.toArgb().css()
+    val muted = colors.onSurfaceVariant.toArgb().css()
+    val line = colors.outlineVariant.toArgb().css()
+    val surface = colors.surfaceContainer.toArgb().css()
+    val accent = colors.primaryContainer.toArgb().css()
+    val accentInk = colors.onPrimaryContainer.toArgb().css()
+    val chat = key.kind == PageKind.Qms
+    val topic = key.kind == PageKind.Topic
+    val currentLink by rememberUpdatedState(onLink)
+    val ready by rememberUpdatedState(onReady)
+    var scroll by rememberSaveable(key.url) { mutableIntStateOf(-1) }
+    val html = """
+        <!doctype html><html lang="ru"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline'; form-action 'none'">
+        <style>
+        :root { color-scheme: ${if (colors.background.luminance() < 0.3f) "dark" else "light"} }
+        body { margin: 0 auto; padding: 8px 16px 24px; max-width: 70ch; font: 1rem/1.55 sans-serif;
+          background: ${background.css()}; color: $ink; overflow-wrap: anywhere }
+        h1 { font-size: 1.4rem; line-height: 1.23; margin: 4px 0 14px } a { color: $link }
+        img, table { max-width: 100% } img { height: auto } pre { white-space: pre-wrap }
+        summary { cursor: pointer } :focus-visible { outline: 2px solid $link; outline-offset: 2px }
+        details { margin: 6px 0; padding: 6px 8px; border: 1px solid $line; border-radius: 6px }
+        blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-left: 3px solid $line }
+        ${if (topic) """
+        body { padding: 0 12px 12px; font-size: .95rem; line-height: 1.5 }
+        section + section { border-top: 1px solid $line }
+        section { padding: 4px 0 9px }
+        .post-header { display: flex; align-items: center; gap: 4px; justify-content: space-between; min-height: 34px }
+        .post-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; min-width: 0 }
+        .post-meta a { font-weight: 650; text-decoration: none }
+        .post-meta small { color: $muted; font-size: .75rem }
+        a.post-menu { display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+          border-radius: 8px; color: $muted; font-size: 1.35rem; text-decoration: none }
+        .post-text { margin: 0 }
+        .post-text > p:first-child { margin-top: 0 }
+        .post-text > p:last-child { margin-bottom: 0 }
+        """ else ""}
+        ${if (chat) """
+        body { box-sizing: border-box; min-height: 100vh; padding: 4px 10px 6px; max-width: 60ch; font-size: .94rem;
+          display: flex; flex-direction: column; justify-content: flex-end }
+        .qms-date { color: $muted; text-align: center; font-size: .75rem; margin: 8px 0 4px }
+        .qms-message { box-sizing: border-box; width: fit-content; max-width: 89%; min-width: min(9ch, 100%);
+          align-self: flex-start; flex: none; border-radius: 12px 12px 12px 3px; padding: 4px 9px 5px; margin: 2px 0 4px;
+          background: $surface; line-height: 1.42 }
+        .qms-message header { display: flex; justify-content: space-between; align-items: baseline;
+          gap: 0 8px; flex-wrap: wrap; color: $muted; font-size: .72rem }
+        .qms-message header small { color: inherit; font-size: inherit; white-space: nowrap }
+        .qms-message p { margin: 2px 0 }
+        .qms-message.qms-sent { align-self: flex-end; border-radius: 12px 12px 3px 12px;
+          background: $accent; color: $accentInk }
+        .qms-sent header, .qms-sent a { color: $accentInk }
+        """ else ""}
+        </style></head><body>
+        ${if (showTitle) "<h1>${Entities.escape(page.title)}</h1>" else ""}${page.html}
+        </body></html>
+    """.trimIndent()
+    val document = ReaderDocument(html, followLatest)
+    AndroidView(
+        factory = { context ->
+            object : WebView(context) {
+                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                    val keepLatest = chat && oldh > h && h > 0 && computeVerticalScrollRange() - scrollY <= oldh
+                    super.onSizeChanged(w, h, oldw, oldh)
+                    if (keepLatest) post { if (tag != null) pageDown(true) }
+                }
+            }.apply {
+                // Only app-owned scroll commands execute. The document CSP blocks scripts.
+                settings.javaScriptEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+        },
+        modifier = modifier,
+        onRelease = {
+            it.tag = null
+            it.setOnScrollChangeListener(null)
+            ready(null)
+            it.destroy()
+        },
+        update = { view ->
+            val previous = view.tag as? ReaderDocument
+            if (previous != document) {
+                val offset = scroll
+                val bottom = chat && (offset < 0 || (previous != null &&
+                    (followLatest != previous.followLatest || !view.canScrollVertically(1))))
+                val target = (page.target ?: postTarget(key.url))?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                view.tag = document
+                view.setBackgroundColor(background)
+                view.setOnScrollChangeListener(null)
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                            override fun onComplete(requestId: Long) {
+                                if (view.tag !== document) return
+                                view.setOnScrollChangeListener { _, _, y, _, _ -> scroll = y }
+                                when {
+                                    bottom -> view.evaluateJavascript("window.scrollTo(0, document.body.scrollHeight)", null)
+                                    offset >= 0 -> view.scrollTo(0, offset)
+                                    target != null -> view.evaluateJavascript("document.getElementById('entry$target')?.scrollIntoView()", null)
+                                }
+                                ready(view)
+                            }
+                        })
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        if (request.isForMainFrame) currentLink(request.url.toString())
+                        return true
+                    }
+                }
+                view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", key.url)
+            }
+        },
+    )
+}
+
+private fun Int.css(): String = "#" + (this and 0xFFFFFF).toString(16).padStart(6, '0')

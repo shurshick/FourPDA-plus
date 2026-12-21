@@ -15,6 +15,8 @@ internal fun qmsPage(member: String? = null, thread: String? = null): PageKey {
     return PageKey(PageKind.Qms, url.build().toString())
 }
 
+internal fun qmsThreadUrl(url: String): Boolean = url.toHttpUrlOrNull()?.queryParameter("t") != null
+
 internal fun qmsDestination(url: HttpUrl): PageKey? {
     val member = url.queryParameter("mid")
     val thread = url.queryParameter("t")
@@ -110,8 +112,12 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
         val section = output.appendElement("section").attr("id", "entry${messages.size}").addClass("qms-message")
         if (outgoing) section.addClass("qms-sent")
         val header = section.appendElement("header")
-        header.text(listOf(row.selectFirst("strong")?.text().orEmpty().ifBlank { if (outgoing) "Вы" else "Собеседник" },
-            row.selectFirst(".time")?.ownText().orEmpty()).filter(String::isNotBlank).joinToString(" · "))
+        header.appendElement("span").text(
+            row.selectFirst("strong")?.text().orEmpty().ifBlank { if (outgoing) "Вы" else "Собеседник" },
+        )
+        row.selectFirst(".time")?.ownText()?.takeIf(String::isNotBlank)?.let { time ->
+            header.appendElement("small").text(time)
+        }
         val message = content.clone()
         message.select("[id], [class]").removeAttr("id").removeAttr("class")
         message.select("img[src]").forEach { image ->

@@ -1,6 +1,8 @@
 package io.github.shurshick.fourpdaplus.ui
 
 import android.util.Log
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.shurshick.fourpdaplus.data.FailureReason
@@ -20,8 +22,9 @@ internal data class PageState(
     val loading: Boolean = true,
     val fromCache: Boolean = false,
     val failure: LoadFailure? = null,
-    val qmsDraft: String = "",
+
     val qmsSending: Boolean = false,
+    val qmsSent: Int = 0,
     val qmsError: String? = null,
     val newQmsPage: PageKey? = null,
 )
@@ -29,6 +32,7 @@ internal data class PageState(
 internal class PageViewModel(private val key: PageKey, private val repository: PageRepository) : ViewModel() {
     private val mutableState = MutableStateFlow(PageState())
     val state = mutableState.asStateFlow()
+    val qmsDraft = TextFieldState()
 
     init {
         viewModelScope.launch {
@@ -50,8 +54,8 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
         viewModelScope.launch { fetch() }
     }
 
-    fun qmsText(value: String) {
-        if (!mutableState.value.qmsSending) mutableState.update { it.copy(qmsDraft = value.take(10_000), qmsError = null) }
+    fun clearQmsError() {
+        if (mutableState.value.qmsError != null) mutableState.update { it.copy(qmsError = null) }
     }
 
     fun createQms(title: String, text: String) {
@@ -73,15 +77,16 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
     fun sendQms() {
         val current = mutableState.value
         val chat = current.value as? Page.QmsChat ?: return
-        val text = current.qmsDraft.trim()
+        val text = qmsDraft.text.toString().trim()
         if (current.loading || current.qmsSending || text.isEmpty()) return
         mutableState.value = current.copy(qmsSending = true, qmsError = null)
         viewModelScope.launch {
             val result = repository.sendQms(key, chat, text)
+            if (result != null) qmsDraft.clearText()
             mutableState.update {
                 if (result == null) it.copy(qmsSending = false,
                     qmsError = "4PDA не подтвердил отправку. Обнови диалог перед повтором.")
-                else it.copy(value = result, qmsDraft = "", qmsSending = false, failure = null)
+                else it.copy(value = result, qmsSending = false, qmsSent = it.qmsSent + 1, failure = null)
             }
         }
     }

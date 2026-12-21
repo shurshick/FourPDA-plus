@@ -48,6 +48,7 @@ sealed interface Page {
         val forum: PageKey? = null,
         val pageFiles: List<String> = emptyList(),
         val readers: List<Entry> = emptyList(),
+        val editablePosts: Set<String> = emptySet(),
     ) : Page
 }
 
@@ -148,15 +149,25 @@ internal class FourPdaParser : PageParser {
         val posts = doc.select(".post_body")
         if (posts.isEmpty()) return null
         val body = Element("div")
+        val editablePosts = mutableSetOf<String>()
+        val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url))
         for (post in posts) {
             val section = body.appendElement("section")
             val id = post.id().removePrefix("post-main-").takeIf { it.matches(Regex("""\d{1,15}""")) }
             if (id != null) section.attr("id", "entry$id")
             val row = post.parents().firstOrNull { it.selectFirst(".post_nick, .post_date") != null }
-            val header = section.appendElement("header")
-            row?.selectFirst(".post_nick a[href*=showuser]")?.let { header.appendChild(it.clone()) }
+            val header = section.appendElement("header").addClass("post-header")
+            val metadata = header.appendElement("div").addClass("post-meta")
+            val author = row?.selectFirst(".post_nick")
+            val profile = author?.selectFirst("a[href*=showuser]")
+            val name = author?.select(".dropdown > a, a[data-av]")?.firstNotNullOfOrNull { anchor ->
+                anchor.ownText().takeIf(String::isNotBlank)
+            } ?: profile?.ownText()?.takeIf { it.isNotBlank() && it != "Профиль" } ?: author?.ownText().orEmpty()
+            if (profile != null) metadata.appendElement("a").attr("href", profile.attr("href"))
+                .text(name.ifBlank { "Профиль" })
+            else if (name.isNotBlank()) metadata.appendElement("b").text(name)
             row?.selectFirst(".post_date")?.text()?.takeIf(String::isNotBlank)?.let { date ->
-                header.appendText(if (header.text().isBlank()) date else " · $date")
+                metadata.appendElement("small").text(date)
             }
             val message = post.clone()
             message.select("[id]").removeAttr("id")
@@ -169,22 +180,18 @@ internal class FourPdaParser : PageParser {
             for (quote in message.select(".post-block.quote:has(> .block-body)")) {
                 quote.tagName("blockquote")
             }
-            section.appendChild(message)
             if (id != null) {
-                val actions = section.appendElement("footer")
-                actions.appendElement("a").attr("href", "#fp-quote-$id").text("Цитата")
-                actions.appendText(" · ")
-                actions.appendElement("a").attr("href", "#fp-note-$id").text("Заметка")
+                header.appendElement("a").addClass("post-menu").attr("aria-label", "Действия с сообщением")
+                    .attr("href", topicUrl.setQueryParameter(POST_MENU_PARAMETER, id).build().toString()).text("⋮")
                 if (row?.select("a[href]")?.any { link ->
                     validPostLink(doc.location(), link.attr("href"))?.let {
                         it.queryParameter("p") == id &&
                             (it.queryParameter("do") == "edit_post" || it.queryParameter("CODE") == "08")
                     } == true
-                } == true) {
-                    actions.appendText(" · ")
-                    actions.appendElement("a").attr("href", "#fp-edit-$id").text("Редактировать")
-                }
+                } == true) editablePosts.add(id)
             }
+            message.select("[class]").removeAttr("class")
+            section.appendChild(message.addClass("post-text"))
         }
         val pager = forumPager(doc, PageKind.Topic)
         val forum = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
@@ -208,6 +215,7 @@ internal class FourPdaParser : PageParser {
                     ?.takeIf { it.kind == PageKind.Profile } ?: return@mapNotNull null
                 Entry(profile, reader.text())
             }.distinctBy(Entry::key),
+            editablePosts = editablePosts,
         )
     }
 
@@ -245,6 +253,9 @@ internal class FourPdaParser : PageParser {
         Safelist.relaxed()
             .addTags("section", "header", "footer", "details", "summary", "s")
             .addAttributes("section", "id")
+            .addAttributes("header", "class")
+            .addAttributes("div", "class")
+            .addAttributes("a", "class", "aria-label")
             .removeProtocols("img", "src", "http")
             .addEnforcedAttribute("a", "rel", "noreferrer"),
     )
