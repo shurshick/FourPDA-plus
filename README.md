@@ -4,7 +4,7 @@
 
 **Статус — ранняя разработка.** Доступны гостевое чтение форума и новостей, скачивание публичных вложений и диагностика сети. Штатная форма входа с капчей находится в разделе «Аккаунт 4PDA». Точное покрытие и результаты проверок указаны в [матрице паритета](docs/PARITY.md) и [журнале проверок](docs/TESTING.md).
 
-[Скачать тестовый APK 0.3.0-dev](https://github.com/shurshick/FourPDA-plus/releases/download/v0.3.0-dev/FourPDA-plus-0.3.0-dev.apk). Минимальная версия для этой сборки — Android 7.0.
+[Скачать тестовый APK 0.3.1-dev](https://github.com/shurshick/FourPDA-plus/releases/download/v0.3.1-dev/FourPDA-plus-0.3.1-dev.apk). Минимальная версия для этой сборки — Android 7.0.
 
 ## Сборка
 

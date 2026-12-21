@@ -7,9 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -165,11 +166,17 @@ internal fun AccountScreen(model: AccountModel) {
                     textObfuscationMode = TextObfuscationMode.Hidden,
                 )
                 state.bitmap?.let { bitmap ->
-                    Image(bitmap.asImageBitmap(), "Капча 4PDA", Modifier.fillMaxWidth().heightIn(max = 140.dp))
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Капча 4PDA",
+                        modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                            .aspectRatio(bitmap.width.toFloat() / bitmap.height),
+                    )
                 }
                 TextButton(onClick = model::refresh) { Text("Обновить капчу") }
                 OutlinedTextField(digits, { digits = it.filter { digit -> digit in '0'..'9' }.take(4) }, Modifier.fillMaxWidth(),
-                    label = { Text("Цифры с картинки") }, singleLine = true,
+                    label = { Text("Число с картинки") }, singleLine = true,
+                    supportingText = { Text("Введи написанное число цифрами") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 if (state.canRemember) {
                     Row(Modifier.fillMaxWidth().toggleable(value = rememberSession, onValueChange = { rememberSession = it }),
