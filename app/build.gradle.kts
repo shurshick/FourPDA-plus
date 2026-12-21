@@ -12,8 +12,8 @@ android {
         applicationId = namespace
         minSdk = 24
         targetSdk = 37
-        versionCode = 15
-        versionName = "0.14.0-dev"
+        versionCode = 16
+        versionName = "0.14.1-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

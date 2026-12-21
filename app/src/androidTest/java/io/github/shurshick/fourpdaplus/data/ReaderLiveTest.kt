@@ -49,13 +49,16 @@ class ReaderLiveTest {
         val response = (SiteHttp(pageClient(account.http)).get(url) as FetchResult.Ok).page
         val realHeader = requireNotNull(Jsoup.parse(response.html, response.url).selectFirst(".post_header:has(.post_nick)"))
         val nick = requireNotNull(realHeader.selectFirst(".post_nick")).postAuthorName()
-        val reputation = requireNotNull(realHeader.selectFirst("a[href*=act=rep][href*=view=history]")).text()
+        val sourceReputation = requireNotNull(realHeader.selectFirst("a[href*=act=rep][href*=view=history]"))
+        val reputation = sourceReputation.text()
+        val member = requireNotNull(Site.link(response.url, sourceReputation.attr("href"))?.queryParameter("mid"))
+        val reputationLabel = "Реп. $reputation · История репутации · $nick"
         val avatarLabel = "Аватар $nick"
         val post = requireNotNull(realHeader.closest("[data-post]")).attr("data-post")
         check(post.isNotEmpty() && post.all(Char::isDigit))
 
         open(PageKey(PageKind.Topic, url))
-        await("Реп. $reputation")
+        await(reputationLabel)
         await(avatarLabel)
         val image = "document.querySelector('#entry$post .post-avatar img')"
         val width = withTimeout(12_000) {
@@ -85,6 +88,17 @@ class ReaderLiveTest {
         await("Действия с профилем")
         await(nick)
         Log.i("PostAuthor", "The real avatar and nick opened the same profile. Reputation: $reputation")
+
+        val expected = (app.forumPages(account).refresh(reputationPage(member)) as RefreshResult.Content).value as Page.Reputation
+        val first = expected.items.first()
+        back()
+        tapWebAction(reputationLabel)
+        await("Получена")
+        await(expected.title)
+        await(first.user?.title ?: first.date)
+        back()
+        await(reputationLabel)
+        Log.i("PostAuthor", "Opened ${expected.items.size} live reputation events for member $member and returned to the post")
     }
 
     private suspend fun evaluateTopic(script: String): String = suspendCancellableCoroutine { pending ->

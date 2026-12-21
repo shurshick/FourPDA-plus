@@ -48,8 +48,10 @@ internal fun Element.addPostAuthor(source: Element?, base: String) {
         val byline = details.appendElement("div").addClass("post-byline")
         if (timestamp.isNotBlank()) byline.appendElement("small").text(timestamp)
         number?.let { byline.appendElement("span").text(it) }
-        reputation?.let {
-            byline.appendElement("span").addClass("post-reputation").text("Реп. $it")
+        if (member != null && reputation != null) {
+            byline.appendElement("a").addClass("post-reputation").attr("href", reputationPage(member).url)
+                .attr("aria-label", "Реп. $reputation · История репутации · ${name.ifBlank { "Автор" }}")
+                .text("Реп. $reputation")
         }
     }
     appendChild(details)

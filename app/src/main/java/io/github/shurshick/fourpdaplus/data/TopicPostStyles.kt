@@ -37,9 +37,9 @@ a.post-avatar:focus-visible, .post-author-details > a:focus-visible { outline-of
   font-size: .77rem; color: var(--post-muted);
 }
 .post-byline small { font-size: inherit }
-.post-reputation {
+a.post-reputation {
   padding: 0 4px; border-radius: 4px; background: var(--post-surface); white-space: nowrap;
-  font-weight: 600; font-variant-numeric: tabular-nums;
+  font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: .14em;
 }
 a.post-menu {
   display: grid; place-items: center; align-self: start; width: 44px; min-height: 44px;
