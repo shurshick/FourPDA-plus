@@ -1,17 +1,21 @@
 package io.github.shurshick.fourpdaplus.data
 
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.MotionEvent
 
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.MainActivity
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -43,8 +47,97 @@ class ReaderLiveTest {
         await("Заметка")
         click("Цитата")
         await("Ответ в теме")
-        await("Сообщение")
+        awaitMatching("filled quote") { isEditor(it) && it.text.toString().contains("[quote") }
         back()
+    }
+
+    @Test fun preparesForumReplyAndReopensDraftWithoutPublishing(): Unit = runBlocking {
+        requireLive()
+        assumeTrue(android.os.Build.VERSION.SDK_INT >= 29)
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val (key, draftKey) = chooseDraftTestTopic(account)
+
+        val fileName = "FourPDA-editor-check-${SystemClock.elapsedRealtime()}.txt"
+        val resolver = app.contentResolver
+        val file = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+        }))
+        requireNotNull(resolver.openOutputStream(file)).use { it.write("Local editor check".toByteArray()) }
+
+        try {
+            open(key)
+            click("Ответить")
+            val editor = awaitMatching("message editor", ::isEditor)
+            check(editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            awaitMatching("focused editor") { isEditor(it) && it.isFocused }
+            instrument.sendStringSync("Local draft ")
+            click("Жирный")
+            instrument.sendStringSync("Bold")
+            val expectedBody = "Local draft [b]Bold[/b]"
+            withTimeout(8_000) {
+                while (app.drafts.get(account.id, draftKey)?.body != expectedBody) delay(150)
+            }
+            click("Предпросмотр")
+            await("Редактор")
+            awaitMatching("rendered preview") { it.text?.toString()?.contains("Bold") == true && it.className != "android.widget.EditText" }
+            click("Редактор")
+            attachDocument(fileName)
+            await(fileName)
+            click("Меню редактора")
+            click("Сохранить черновик")
+            await("Ответить")
+            val saved = requireNotNull(app.drafts.get(account.id, draftKey))
+            check(saved.body == expectedBody)
+            check(saved.attachmentUri != null)
+            click("Ответить")
+            await(fileName)
+            click("Предпросмотр")
+            awaitMatching("restored preview") { it.text?.toString()?.contains("Bold") == true && it.className != "android.widget.EditText" }
+            click("Редактор")
+            click("Убрать файл")
+            click("Меню редактора")
+            click("Сохранить черновик")
+            await("Ответить")
+            val updated = requireNotNull(app.drafts.get(account.id, draftKey))
+            check(updated.body == saved.body && updated.attachmentUri == null)
+        } finally {
+            app.drafts.remove(account.id, draftKey)
+            resolver.delete(file, null, null)
+        }
+    }
+
+    private suspend fun chooseDraftTestTopic(account: ForumAccount): Pair<PageKey, String> {
+        val http = SiteHttp(pageClient(account.http))
+        val preferred = InstrumentationRegistry.getArguments().getString("editorTopicId")
+        val favorites = (http.get(favoritesUrl.toString()) as? FetchResult.Ok)?.let { parseFavorites(it.page) }
+        val candidates = (listOfNotNull(preferred) + favorites?.items.orEmpty().mapNotNull { topicId(it.entry.key.url) })
+            .filter { it.toLongOrNull()?.let { id -> id > 0 } == true }.distinct().take(8)
+        val repository = app.forumPages(account)
+        for (topic in candidates) {
+            val key = PageKey(PageKind.Topic, forumHome.newBuilder().addQueryParameter("showtopic", topic).build().toString())
+            val page = (repository.refresh(key) as? RefreshResult.Content)?.value as? Page.Reader ?: continue
+            val forum = page.forum?.let { Site.link(key.url, it.url) }?.queryParameter("showforum") ?: continue
+            val target = ComposerTarget(PostMode.Reply, forum, topic, null)
+            if (app.drafts.get(account.id, target.draftKey) != null) continue
+            val form = try { PostComposer(http).load(target) } catch (_: FavoritesFailure) { continue }
+            if (form.fileField != null) return key to target.draftKey
+        }
+        error("No open forum topic with an attachment form and an unused local draft")
+    }
+
+    private fun attachDocument(fileName: String) {
+        click("Прикрепить файл")
+        val file = findMatching(8) { it.matches(fileName) }
+        if (file == null) {
+            clickMatching("document locations") {
+                it.contentDescription?.toString() in setOf("Show roots", "Show locations", "Показать источники",
+                    "Показать корневые папки", "Открыть панель навигации", "Open navigation drawer")
+            }
+            clickMatching("Downloads folder") { it.matches("Downloads") || it.matches("Загрузки") }
+        }
+        click(fileName)
     }
 
     @Test fun opensExistingQmsChecksDraftRefreshSearchAndProfileWithoutSending(): Unit = runBlocking {
@@ -132,17 +225,20 @@ class ReaderLiveTest {
     private fun AccessibilityNodeInfo.matches(label: String): Boolean =
         text?.toString() == label || contentDescription?.toString() == label
 
-    private fun awaitMatching(label: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+    private fun awaitMatching(label: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo =
+        findMatching(42, predicate) ?: error("Missing $label")
+
+    private fun findMatching(attempts: Int, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (predicate(node)) return node
             return (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::find) }
         }
-        repeat(42) {
+        repeat(attempts) {
             val root = instrument.uiAutomation.rootInActiveWindow
             val match = root?.let(::find)
             if (match != null) return match
             SystemClock.sleep(275)
         }
-        error("Missing $label")
+        return null
     }
 }

@@ -134,6 +134,8 @@ internal fun Shell(
     val route = current?.destination?.route
     val section = Section.entries.firstOrNull { it.name == route }
     val pageKind = current?.arguments?.getString("kind")
+    val editorRoute = "compose/{mode}/{forum}/{topic}/{post}"
+    val editorOwnBar = route == editorRoute && account != null
     val compactReader = pageKind == PageKind.Topic.name ||
         pageKind == PageKind.Qms.name && current?.arguments?.getString("url")?.let(::qmsThreadUrl) == true
     val toolbarTitle = section?.title ?: when (route) {
@@ -144,7 +146,7 @@ internal fun Shell(
         "diagnostics" -> "Проверка соединения"
         "attachments/{topic}", "file/{url}" -> "Вложения"
         "catalog/{parent}" -> "Форум"
-        "compose/{mode}/{forum}/{topic}/{post}" -> "Редактор"
+        editorRoute -> "Редактор"
         "search/{forum}/{topic}?author={author}&posts={posts}" -> when {
             current?.arguments?.getString("topic")?.let { it != "0" } == true -> "Поиск в теме"
             current?.arguments?.getString("forum")?.let { it != "0" } == true -> "Поиск в разделе"
@@ -197,7 +199,7 @@ internal fun Shell(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!compactReader) TopAppBar(
+            if (!compactReader && !editorOwnBar) TopAppBar(
                 title = { Text(toolbarTitle, fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
@@ -271,7 +273,7 @@ internal fun Shell(
                         { topic, title -> nav.openNotes(topic, title) },
                     )
                 }
-                composable("compose/{mode}/{forum}/{topic}/{post}") { entry ->
+                composable(editorRoute) { entry ->
                     val activeAccount = account
                     val args = requireNotNull(entry.arguments)
                     val mode = PostMode.valueOf(requireNotNull(args.getString("mode")))

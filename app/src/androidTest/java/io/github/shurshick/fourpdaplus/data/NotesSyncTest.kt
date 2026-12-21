@@ -150,6 +150,7 @@ class NotesSyncTest {
         val expected = LocalNote(id = 19, title = "До обновления", body = "Содержимое", topicId = "1116225", date = stamp)
         val test = InstrumentationRegistry.getInstrumentation().context
         val schemaPath = "io.github.shurshick.fourpdaplus.data.PublicDatabase/3.json"
+        val draft = PostDraft("guest", "Reply/33/1116225/", "Прежний текст", "Тема", "Причина")
         val schema = test.assets.open(schemaPath).bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { legacy ->
             val entities = schema.getJSONArray("entities")
@@ -166,12 +167,17 @@ class NotesSyncTest {
                 "INSERT INTO notes (id, title, body, source, topicId, postId, userId, user, topic, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any>(expected.id, expected.title, expected.body, "", expected.topicId, "", "", "", "", expected.date),
             )
+            legacy.execSQL(
+                "INSERT INTO post_drafts (owner, target, body, title, reason) VALUES (?, ?, ?, ?, ?)",
+                arrayOf(draft.owner, draft.target, draft.body, draft.title, draft.reason),
+            )
             legacy.version = 3
         }
         val db = Room.databaseBuilder(context, PublicDatabase::class.java, name).build()
         try {
             assertEquals(listOf(expected), db.notes().all())
             assertTrue(db.noteSync().links("unused").isEmpty())
+            assertEquals(draft, db.drafts().get(draft.owner, draft.target))
         } finally {
             db.close()
             context.deleteDatabase(name)

@@ -15,7 +15,8 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import okio.source
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Entities
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
 
 internal enum class PostMode { Reply, Quote, Edit, NewTopic }
 
@@ -41,7 +42,7 @@ internal data class PostForm(
 internal data class PostFile(val uri: Uri, val name: String, val mime: String, val size: Long?)
 
 internal class PostComposer(private val http: SiteHttp) {
-    suspend fun load(target: ComposerTarget): PostForm {
+    suspend fun load(target: ComposerTarget, fillQuote: Boolean = true): PostForm {
         val url = if (target.mode == PostMode.Edit) findEditForm(target) else forumHome.newBuilder()
             .addQueryParameter("act", "post")
             .addQueryParameter("f", target.forum)
@@ -58,9 +59,18 @@ internal class PostComposer(private val http: SiteHttp) {
                 target.topic?.let { addQueryParameter("t", it) }
             }.build()
         val html = http.get(url.toString()).requirePage()
-        return withContext(Dispatchers.Default) {
+        val form = withContext(Dispatchers.Default) {
             parsePostForm(html) ?: throw FavoritesFailure(LoadFailure(FailureReason.Forbidden, html.millis))
         }
+        if (!fillQuote || target.mode != PostMode.Quote || form.text.isNotBlank()) return form
+
+        val post = requireNotNull(target.post)
+        val postUrl = forumHome.newBuilder().addQueryParameter("showtopic", target.topic)
+            .addQueryParameter("view", "findpost").addQueryParameter("p", post).build()
+        val content = http.get(postUrl.toString()).requirePage()
+        val quote = withContext(Dispatchers.Default) { quoteForumPost(content, post) }
+            ?: throw FavoritesFailure(LoadFailure(FailureReason.Unexpected, content.millis))
+        return form.copy(text = quote)
     }
 
     private suspend fun findEditForm(target: ComposerTarget): HttpUrl {
@@ -91,6 +101,29 @@ internal class PostComposer(private val http: SiteHttp) {
             topic
         }
     }
+}
+
+internal fun Element.postAuthorName(): String {
+    val profile = selectFirst("a[href*=showuser]")
+    return select(".dropdown > a, a[data-av]").firstNotNullOfOrNull { anchor ->
+        anchor.ownText().takeIf(String::isNotBlank)
+    } ?: profile?.ownText()?.takeIf { it.isNotBlank() && it != "Профиль" } ?: ownText()
+}
+
+internal fun quoteForumPost(html: HtmlPage, postId: String): String? {
+    val post = Jsoup.parse(html.html, html.url).getElementById("post-main-$postId") ?: return null
+    val header = post.parents().firstOrNull { it.selectFirst(".post_nick, .post_date") != null }
+    val author = header?.selectFirst(".post_nick")?.postAuthorName().orEmpty()
+        .replace(Regex("""["\[\]\r\n]"""), "").trim()
+    val date = header?.selectFirst(".post_date")?.text()?.substringBefore('|')?.trim().orEmpty()
+        .replace(Regex("""["\[\]\r\n]"""), "")
+    val body = post.clone()
+    body.select("script, style, form").remove()
+    body.select("p, blockquote, li, .block-title, .block-body").forEach { it.after(TextNode("\n")) }
+    val text = body.wholeText().trim().replace(Regex("""(?i)\[(/?quote)(?=[=\s\]])""")) { "［${it.groupValues[1]}" }
+    val nameAttribute = if (author.isNotBlank()) " name=\"$author\"" else ""
+    val dateAttribute = if (date.isNotBlank()) " date=\"$date\"" else ""
+    return "[quote${nameAttribute}${dateAttribute} post=\"$postId\"]\n$text\n[/quote]\n\n"
 }
 
 internal fun parsePostForm(html: HtmlPage): PostForm? {
@@ -134,6 +167,7 @@ internal fun postBody(
     form.reasonField?.let { values += it to reason }
     if (signature) values += "enablesig" to "yes"
     if (emoticons) values += "enableemo" to "yes"
+    require(file == null || form.fileField != null)
     if (file != null && form.fileField != null) {
         return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             values.forEach { (name, value) -> addFormDataPart(name, value) }
@@ -142,7 +176,11 @@ internal fun postBody(
                 override fun contentLength(): Long = file.size ?: -1L
                 override fun isOneShot(): Boolean = true
                 override fun writeTo(sink: BufferedSink) {
-                    val stream = resolver.openInputStream(file.uri) ?: throw IOException("Source unavailable")
+                    val stream = try {
+                        resolver.openInputStream(file.uri)
+                    } catch (error: SecurityException) {
+                        throw IOException("Source unavailable", error)
+                    } ?: throw IOException("Source unavailable")
                     stream.source().use { sink.writeAll(it) }
                 }
             }
@@ -164,33 +202,4 @@ internal fun validPostLink(base: String, href: String): HttpUrl? = Site.link(bas
 private fun FetchResult.requirePage(): HtmlPage = when (this) {
     is FetchResult.Ok -> page
     is FetchResult.Failed -> throw FavoritesFailure(failure)
-}
-
-internal fun bbCodePreview(text: String): String {
-    val expression = Regex("""\[(\/?)(b|i|u|s|quote|spoiler|code|url|img)(?:=([^\]\r\n]{0,256}))?]""", RegexOption.IGNORE_CASE)
-    val tags = mapOf("b" to "strong", "i" to "em", "u" to "u", "s" to "s", "quote" to "blockquote",
-        "spoiler" to "details", "code" to "pre")
-    val active = ArrayDeque<String>()
-    val out = StringBuilder()
-    var start = 0
-    for (match in expression.findAll(text)) {
-        out.append(Entities.escape(text.substring(start, match.range.first)))
-        start = match.range.last + 1
-        val name = match.groupValues[2].lowercase()
-        val closing = match.groupValues[1].isNotEmpty()
-        val tag = tags[name]
-        if (tag == null || (active.lastOrNull() == "pre" && !(closing && tag == "pre"))) {
-            out.append(Entities.escape(match.value))
-        } else if (!closing) {
-            out.append("<$tag>")
-            if (name == "spoiler") out.append("<summary>${Entities.escape(match.groupValues[3].ifBlank { "Спойлер" })}</summary>")
-            active.addLast(tag)
-        } else if (active.lastOrNull() == tag) {
-            active.removeLast()
-            out.append("</$tag>")
-        } else out.append(Entities.escape(match.value))
-    }
-    out.append(Entities.escape(text.substring(start)))
-    while (active.isNotEmpty()) out.append("</${active.removeLast()}>")
-    return out.toString()
 }

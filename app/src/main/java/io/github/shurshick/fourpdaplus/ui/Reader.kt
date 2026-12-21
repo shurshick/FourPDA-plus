@@ -58,6 +58,7 @@ internal fun Reader(
           background: ${background.css()}; color: $ink; overflow-wrap: anywhere }
         h1 { font-size: 1.4rem; line-height: 1.23; margin: 4px 0 14px } a { color: $link }
         img, table { max-width: 100% } img { height: auto } pre { white-space: pre-wrap }
+        .editor-preview { white-space: pre-wrap }
         summary { cursor: pointer } :focus-visible { outline: 2px solid $link; outline-offset: 2px }
         details { margin: 6px 0; padding: 6px 8px; border: 1px solid $line; border-radius: 6px }
         blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-left: 3px solid $line }

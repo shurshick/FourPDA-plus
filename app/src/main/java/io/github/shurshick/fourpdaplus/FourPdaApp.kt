@@ -18,6 +18,7 @@ import io.github.shurshick.fourpdaplus.data.siteConnection
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.NotesBackup
 import io.github.shurshick.fourpdaplus.data.PublicDatabase
+import io.github.shurshick.fourpdaplus.data.PostDraftStore
 import io.github.shurshick.fourpdaplus.data.RemoteNotes
 
 internal val Context.preferences by preferencesDataStore("settings")
@@ -34,7 +35,7 @@ class FourPdaApp : Application() {
     internal val downloader by lazy { AttachmentDownloader(connection) }
     internal val downloads by lazy { DownloadsStore(contentResolver) }
     internal val history by lazy { database.history() }
-    internal val drafts by lazy { database.drafts() }
+    internal val drafts by lazy { PostDraftStore(database.drafts(), contentResolver) }
     internal val favoriteCache by lazy { database.favorites() }
     internal val notes by lazy { database.notes() }
     internal val notesBackup by lazy { NotesBackup(this) }

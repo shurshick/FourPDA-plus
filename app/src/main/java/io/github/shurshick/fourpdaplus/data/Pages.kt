@@ -160,9 +160,7 @@ internal class FourPdaParser : PageParser {
             val metadata = header.appendElement("div").addClass("post-meta")
             val author = row?.selectFirst(".post_nick")
             val profile = author?.selectFirst("a[href*=showuser]")
-            val name = author?.select(".dropdown > a, a[data-av]")?.firstNotNullOfOrNull { anchor ->
-                anchor.ownText().takeIf(String::isNotBlank)
-            } ?: profile?.ownText()?.takeIf { it.isNotBlank() && it != "Профиль" } ?: author?.ownText().orEmpty()
+            val name = author?.postAuthorName().orEmpty()
             if (profile != null) metadata.appendElement("a").attr("href", profile.attr("href"))
                 .text(name.ifBlank { "Профиль" })
             else if (name.isNotBlank()) metadata.appendElement("b").text(name)
