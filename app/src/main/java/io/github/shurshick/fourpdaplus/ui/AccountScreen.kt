@@ -125,7 +125,7 @@ internal class AccountModel(private val auth: ForumAuth) : ViewModel() {
 }
 
 @Composable
-internal fun AccountScreen(model: AccountModel) {
+internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val account by model.account.collectAsStateWithLifecycle()
     var login by remember { mutableStateOf("") }
@@ -148,6 +148,7 @@ internal fun AccountScreen(model: AccountModel) {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(active.name, style = MaterialTheme.typography.titleLarge)
                 Text(if (active.persisted) "Сессия сохранена на устройстве" else "Вход действует до закрытия процесса приложения")
+                TextButton(onClick = { openProfile(active.id) }) { Text("Мой профиль") }
                 TextButton(onClick = model::signOut, enabled = !state.loading) { Text("Выйти") }
             }
         } else if (!state.loading && state.bitmap == null) item {

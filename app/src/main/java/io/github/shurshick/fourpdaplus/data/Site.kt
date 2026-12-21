@@ -17,10 +17,10 @@ import okhttp3.RequestBody
 import okhttp3.Request
 import okhttp3.Response
 
-internal const val SITE_USER_AGENT = "FourPDA+/0.4 (Android)"
+internal const val SITE_USER_AGENT = "FourPDA+/0.5 (Android)"
 private const val MAX_PAGE = 4L * 1024 * 1024
 
-enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers }
+enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers, Mentions, Leaders, Reputation, Qms }
 
 data class PageKey(val kind: PageKind, val url: String)
 
@@ -46,9 +46,22 @@ object Site {
 
     fun forum(id: String) = PageKey(PageKind.Forum, HOME + "forum/index.php?showforum=$id")
 
+    fun profile(id: String) = PageKey(PageKind.Profile, HOME + "forum/index.php?showuser=$id")
+
+    internal val mentions get() = mentionsAt(0)
+    internal val leaders get() = PageKey(PageKind.Leaders,
+        forumHome.newBuilder().addQueryParameter("act", "Stats").addQueryParameter("CODE", "leaders").build().toString())
+
     fun destination(url: HttpUrl): PageKey? {
         val kind = when {
             !allowed(url) -> return null
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("qms", true) -> PageKind.Qms
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("mentions", true) -> PageKind.Mentions
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("stats", true) &&
+                url.queryParameter("CODE").equals("leaders", true) -> PageKind.Leaders
+            url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("rep", true) &&
+                (url.queryParameter("view").equals("history", true) || url.queryParameter("type").equals("history", true)) &&
+                url.queryParameter("mid")?.toLongOrNull()?.let { it > 0 } == true -> PageKind.Reputation
             url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("boardrules", true) -> PageKind.Rules
             url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("stats", true) &&
                 url.queryParameter("CODE").equals("who", true) && url.queryParameter("t")?.toLongOrNull() != null -> PageKind.Writers
@@ -62,7 +75,18 @@ object Site {
                 PageKind.Article
             else -> return null
         }
-        return PageKey(kind, url.toString())
+        return when (kind) {
+            PageKind.Qms -> qmsDestination(url)
+            PageKind.Mentions -> mentionsAt(url.queryParameter("st")?.toIntOrNull() ?: 0)
+            PageKind.Leaders -> leaders
+            PageKind.Reputation -> reputationPage(
+                requireNotNull(url.queryParameter("mid")),
+                url.queryParameter("mode") == "from",
+                url.queryParameter("order") == "asc",
+                url.queryParameter("st")?.toIntOrNull() ?: 0,
+            )
+            else -> PageKey(kind, url.toString())
+        }
     }
 
     private fun HttpUrl.defaultPort() = if (isHttps) 443 else 80

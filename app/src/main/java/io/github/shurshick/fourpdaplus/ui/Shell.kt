@@ -51,6 +51,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -75,6 +77,7 @@ import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.topicId
+import io.github.shurshick.fourpdaplus.data.qmsPage
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -162,6 +165,7 @@ internal fun Shell(
                     if (section == Section.News) CategoryMenu { nav.openPage(it) }
                     if (section == Section.Forum) {
                         TextButton(onClick = { nav.navigate("search/0/0") }) { Text("Поиск") }
+                        TextButton(onClick = { nav.openPage(qmsPage()) }) { Text("QMS") }
                         TextButton(onClick = { nav.navigate("account") }) { Text(if (account == null) "Войти" else "Аккаунт") }
                     }
                 },
@@ -191,7 +195,9 @@ internal fun Shell(
                 composable(Section.News.name) { RemotePage(app, Site.allNews, nav, openExternal) }
                 composable(Section.Forum.name) {
                     Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) }) {
-                        TextButton(onClick = { nav.navigate("history") }) { Text("История форума") }
+                        TextButton(onClick = { nav.navigate("history") }) { Text("История") }
+                        TextButton(onClick = { nav.openPage(Site.mentions) }) { Text("Упоминания") }
+                        TextButton(onClick = { nav.openPage(Site.leaders) }) { Text("Администрация") }
                         TextButton(onClick = {
                             nav.openPage(PageKey(PageKind.Rules, forumHome.newBuilder().addQueryParameter("act", "boardrules").build().toString()))
                         }) { Text("Правила") }
@@ -230,12 +236,19 @@ internal fun Shell(
                 composable("history") {
                     HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
                 }
-                composable("search/{forum}/{topic}") { entry ->
+                composable(
+                    "search/{forum}/{topic}?author={author}&posts={posts}",
+                    arguments = listOf(
+                        navArgument("author") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("posts") { type = NavType.BoolType; defaultValue = true },
+                    ),
+                ) { entry ->
                     val forum = entry.arguments?.getString("forum")?.takeUnless { it == "0" }
                     val topic = entry.arguments?.getString("topic")?.takeUnless { it == "0" }
                     val factory = viewModelFactory { initializer { ForumSearchModel(accountHttp) } }
                     ForumSearchScreen(viewModel(key = "search-${account?.http?.hashCode()}", factory = factory),
-                        forum, topic, { nav.openPage(it) }, openExternal)
+                        forum, topic, entry.arguments?.getString("author").orEmpty(),
+                        entry.arguments?.getBoolean("posts") ?: true, { nav.openPage(it) }, openExternal)
                 }
                 composable(Section.Settings.name) {
                     Themes(theme, { nav.navigate("diagnostics") }, { nav.navigate("account") }) {
@@ -254,7 +267,7 @@ internal fun Shell(
                 }
                 composable("account") {
                     val factory = viewModelFactory { initializer { AccountModel(app.auth) } }
-                    AccountScreen(viewModel(factory = factory))
+                    AccountScreen(viewModel(factory = factory)) { nav.openPage(Site.profile(it)) }
                 }
                 composable("attachments/{topic}") { entry ->
                     val topic = requireNotNull(entry.arguments?.getString("topic"))
@@ -310,7 +323,15 @@ private fun RemotePage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var markingSection by remember { mutableStateOf(false) }
-    val active = account?.takeIf { key.kind in setOf(PageKind.Topic, PageKind.Forum, PageKind.Profile, PageKind.Writers) }
+    if (key.kind in setOf(PageKind.Mentions, PageKind.Qms) && account == null) {
+        Column(Modifier.padding(20.dp)) {
+            Text(if (key.kind == PageKind.Mentions) "Войди в 4PDA, чтобы увидеть упоминания."
+                else "Войди в 4PDA, чтобы открыть QMS.")
+            TextButton(onClick = { nav.navigate("account") }) { Text("Войти") }
+        }
+        return
+    }
+    val active = account?.takeUnless { key.kind in setOf(PageKind.Article, PageKind.Feed, PageKind.Rules) }
     val repository = remember(app, active) { active?.let(app::forumPages) ?: app.pages }
     val factory = remember(key, repository) { viewModelFactory { initializer { PageViewModel(key, repository) } } }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -322,6 +343,7 @@ private fun RemotePage(
         share = { sharePage(context, it) },
         favorite = { if (favorites == null) nav.navigate("account") else selected = it },
         search = { forum, topic -> nav.navigate("search/${forum ?: "0"}/${topic ?: "0"}") },
+        searchAuthor = { author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts") },
         compose = { target -> nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}") },
         markRead = active?.let { user ->
             { forum, refresh ->

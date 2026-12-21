@@ -1,0 +1,134 @@
+package io.github.shurshick.fourpdaplus.data
+
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.safety.Safelist
+
+internal fun qmsPage(member: String? = null, thread: String? = null): PageKey {
+    val url = forumHome.newBuilder().addQueryParameter("act", "qms")
+    member?.let { url.addQueryParameter("mid", it) }
+    thread?.let { url.addQueryParameter("t", it) }
+    return PageKey(PageKind.Qms, url.build().toString())
+}
+
+internal fun qmsDestination(url: HttpUrl): PageKey? {
+    val member = url.queryParameter("mid")
+    val thread = url.queryParameter("t")
+    if (member != null && member.toLongOrNull()?.let { it > 0 } != true) return null
+    if (thread != null && (member == null || thread.toLongOrNull()?.let { it > 0 } != true)) return null
+    return qmsPage(member, thread)
+}
+
+data class QmsMessage(val id: String, val text: String, val outgoing: Boolean)
+
+internal suspend fun qmsChatPage(http: SiteHttp, url: HttpUrl): FetchResult =
+    http.submit(url.toString(), FormBody.Builder().add("xhr", "body").build(), qmsPage(url.queryParameter("mid")).url)
+
+internal suspend fun sendQmsMessage(http: SiteHttp, key: PageKey, text: String): FetchResult {
+    val url = Site.link(key.url, key.url)?.takeIf { Site.destination(it)?.kind == PageKind.Qms }
+        ?: return FetchResult.Failed(LoadFailure(FailureReason.Unexpected, 0))
+    val member = url.queryParameter("mid") ?: return FetchResult.Failed(LoadFailure(FailureReason.Unexpected, 0))
+    val thread = url.queryParameter("t") ?: return FetchResult.Failed(LoadFailure(FailureReason.Unexpected, 0))
+    val target = forumHome.newBuilder().addQueryParameter("act", "qms-xhr").build()
+    val body = FormBody.Builder().add("action", "send-message").add("mid", member)
+        .add("t", thread).add("message", text).build()
+    return http.submit(target.toString(), body, key.url)
+}
+
+internal suspend fun createQmsThread(http: SiteHttp, key: PageKey, recipient: String, title: String, text: String): PageKey? {
+    val url = Site.link(key.url, key.url)?.takeIf { Site.destination(it)?.kind == PageKind.Qms } ?: return null
+    val member = url.queryParameter("mid") ?: return null
+    if (url.queryParameter("t") != null) return null
+    val target = url.newBuilder().setQueryParameter("xhr", "body").setQueryParameter("do", "1").build()
+    val body = FormBody.Builder().add("action", "create-thread").add("username", recipient)
+        .add("title", title).add("message", text).build()
+    val response = http.submit(target.toString(), body, key.url) as? FetchResult.Ok ?: return null
+    val doc = Jsoup.parse(response.page.html, response.page.url)
+    if (doc.selectFirst(".form-error, .msgbox.error, form#auth") != null) return null
+    val form = doc.selectFirst("form:has(input[name=mid]):has(input[name=t])") ?: return null
+    if (form.selectFirst("input[name=mid]")?.attr("value") != member) return null
+    val thread = form.selectFirst("input[name=t]")?.attr("value")?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
+    return thread?.let { qmsPage(member, it) }
+}
+
+internal fun parseQms(doc: Document): Page? {
+    val url = Site.link(doc.location(), doc.location()) ?: return null
+    if (Site.destination(url)?.kind != PageKind.Qms || doc.selectFirst("form#auth, .errorwrap, .msgbox.error, .form-error") != null) return null
+    val member = url.queryParameter("mid")
+    val thread = url.queryParameter("t")
+    if (member != null && thread != null) return parseQmsChat(doc)
+    val container = doc.select(".list-group").takeIf { it.isNotEmpty() } ?: return null
+    val entries = container.select("a.list-group-item[href]").mapNotNull { item ->
+        val link = Site.link(doc.location(), item.attr("href")) ?: return@mapNotNull null
+        val key = Site.destination(link)?.takeIf { it.kind == PageKind.Qms } ?: return@mapNotNull null
+        val targetThread = link.queryParameter("t")
+        if (member == null && (targetThread != null || link.queryParameter("mid") == null)) return@mapNotNull null
+        if (member != null && (targetThread == null || link.queryParameter("mid") != member)) return@mapNotNull null
+        val badge = item.selectFirst(".bage")
+        val name = if (targetThread == null) item.selectFirst("img[title]")?.attr("title").orEmpty()
+            else item.selectFirst("strong")?.text().orEmpty().ifBlank { item.ownText() }
+        if (name.isBlank()) return@mapNotNull null
+        val unread = if (targetThread == null) badge?.text().orEmpty().trim(' ', '(', ')').toIntOrNull() ?: 0
+            else Regex("""\(\s*\d+\s*/\s*(\d+)\s*\)\s*$""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val title = if (targetThread == null) name else name.replace(Regex("""\s*\(\d+(?:\s*/\s*\d+)?\)\s*$"""), "")
+        Entry(key, title, metadata = if (targetThread == null) "" else badge?.text().orEmpty(),
+            summary = if (unread > 0) "Новых сообщений: $unread" else "", unread = unread > 0)
+    }.distinctBy(Entry::key)
+    val partner = member?.let { id ->
+        doc.select(".nav a[href*=showuser]").firstOrNull { link ->
+            Site.link(doc.location(), link.attr("href"))?.queryParameter("showuser") == id
+        }?.text()?.takeIf(String::isNotBlank)
+    }
+    val canStart = doc.selectFirst("form:has(input[name=action][value=create-thread]):has([name=title]):has([name=message])") != null
+    return Page.Listing(
+        partner ?: if (member == null) "QMS" else "Диалоги QMS", entries, null,
+        emptyMessage = if (member == null) "Контактов пока нет" else "Диалогов пока нет",
+        qmsRecipient = partner?.takeIf { canStart },
+    )
+}
+
+private fun parseQmsChat(doc: Document): Page.QmsChat? {
+    val top = doc.selectFirst("#thread-inside-top") ?: return null
+    val elements = top.parent()?.children().orEmpty()
+    val output = Element("div")
+    val messages = mutableListOf<QmsMessage>()
+    val past = elements.dropWhile { it != top }.drop(1).takeWhile { it.id() != "thread-inside-bottom" }
+    for (row in past) {
+        if (row.hasClass("date")) {
+            output.appendElement("h2").text(row.text())
+            continue
+        }
+        if (!row.hasClass("list-group-item")) continue
+        val content = row.selectFirst(".msg-content") ?: continue
+        val id = row.selectFirst("input[name^=message-id]")?.attr("name")?.substringAfter('[')?.substringBefore(']')
+        val outgoing = row.hasClass("our-message")
+        messages.add(QmsMessage(id.orEmpty(), content.text(), outgoing))
+        val section = output.appendElement("section").attr("id", "entry${messages.size}")
+        val header = section.appendElement("header")
+        header.text(listOf(row.selectFirst("strong")?.text().orEmpty().ifBlank { if (outgoing) "Вы" else "Собеседник" },
+            row.selectFirst(".time")?.ownText().orEmpty()).filter(String::isNotBlank).joinToString(" · "))
+        val message = content.clone()
+        message.select("img[src]").forEach { image ->
+            val url = image.absUrl("src")
+            if (!url.startsWith("https://")) image.remove()
+            else {
+                val host = url.toHttpUrlOrNull()?.host.orEmpty()
+                if (host != "4pda.to" && !host.endsWith(".4pda.to") && !host.endsWith(".4pda.ws")) {
+                    val link = Element("a").attr("href", url).text("Открыть изображение")
+                    image.replaceWith(link)
+                }
+            }
+        }
+        section.appendChild(message)
+    }
+    if (messages.isEmpty()) output.appendElement("p").text("Сообщений пока нет")
+    val html = Jsoup.clean(output.html(), doc.location(), Safelist.relaxed()
+        .addTags("section", "header").addAttributes("section", "id").removeProtocols("img", "src", "http"))
+    val title = doc.selectFirst(".navbar-title, .nav-text")?.text().orEmpty().ifBlank { "Диалог QMS" }
+    val reader = Page.Reader(title, html, target = messages.size.takeIf { it > 0 }?.toString())
+    return Page.QmsChat(reader, messages, doc.selectFirst("textarea[name=message]") != null)
+}

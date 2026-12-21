@@ -20,6 +20,10 @@ internal data class PageState(
     val loading: Boolean = true,
     val fromCache: Boolean = false,
     val failure: LoadFailure? = null,
+    val qmsDraft: String = "",
+    val qmsSending: Boolean = false,
+    val qmsError: String? = null,
+    val newQmsPage: PageKey? = null,
 )
 
 internal class PageViewModel(private val key: PageKey, private val repository: PageRepository) : ViewModel() {
@@ -32,7 +36,7 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
             val cached = repository.cached(key)
             if (cached != null) {
                 val fresh = !repository.refreshCached && System.currentTimeMillis() - cached.storedAt in 0 until 60_000
-                mutableState.value = PageState(cached.value, loading = !fresh, fromCache = true)
+                mutableState.value = mutableState.value.copy(cached.value, loading = !fresh, fromCache = true)
                 Log.d("FourPda", "${key.kind} cache ${started.elapsedNow().inWholeMilliseconds} ms")
                 if (fresh) return@launch
             }
@@ -41,18 +45,55 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
     }
 
     fun refresh() {
-        if (mutableState.value.loading) return
+        if (mutableState.value.loading || mutableState.value.qmsSending) return
         mutableState.update { it.copy(loading = true, failure = null) }
         viewModelScope.launch { fetch() }
+    }
+
+    fun qmsText(value: String) {
+        if (!mutableState.value.qmsSending) mutableState.update { it.copy(qmsDraft = value.take(10_000), qmsError = null) }
+    }
+
+    fun createQms(title: String, text: String) {
+        val current = mutableState.value
+        val recipient = (current.value as? Page.Listing)?.qmsRecipient ?: return
+        if (current.loading || current.qmsSending || title.isBlank() || text.isBlank()) return
+        mutableState.value = current.copy(qmsSending = true, qmsError = null)
+        viewModelScope.launch {
+            val result = repository.beginQms(key, recipient, title.trim(), text.trim())
+            mutableState.update {
+                it.copy(qmsSending = false, newQmsPage = result, qmsError =
+                    if (result == null) "4PDA не подтвердил создание диалога. Обнови список перед повтором." else null)
+            }
+        }
+    }
+
+    fun qmsDialogHandled() { mutableState.update { it.copy(newQmsPage = null, qmsError = null) } }
+
+    fun sendQms() {
+        val current = mutableState.value
+        val chat = current.value as? Page.QmsChat ?: return
+        val text = current.qmsDraft.trim()
+        if (current.loading || current.qmsSending || text.isEmpty()) return
+        mutableState.value = current.copy(qmsSending = true, qmsError = null)
+        viewModelScope.launch {
+            val result = repository.sendQms(key, chat, text)
+            mutableState.update {
+                if (result == null) it.copy(qmsSending = false,
+                    qmsError = "4PDA не подтвердил отправку. Обнови диалог перед повтором.")
+                else it.copy(value = result, qmsDraft = "", qmsSending = false, failure = null)
+            }
+        }
     }
 
     private suspend fun fetch() {
         when (val result = repository.refresh(key)) {
             is RefreshResult.Content -> {
                 Log.d("FourPda", "${key.kind} response ${result.responseMillis} ms")
-                mutableState.value = PageState(
+                mutableState.value = mutableState.value.copy(
                     result.value,
                     loading = false,
+                    fromCache = false,
                     failure = if (result.saved) null else LoadFailure(FailureReason.Storage, 0),
                 )
             }

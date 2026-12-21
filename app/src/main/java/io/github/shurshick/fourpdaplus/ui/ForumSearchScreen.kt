@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +44,7 @@ internal data class ForumSearchState(
     val error: LoadFailure? = null,
     val next: HttpUrl? = null,
     val url: HttpUrl? = null,
+    val failedPage: HttpUrl? = null,
 )
 
 internal class ForumSearchModel(private val http: SiteHttp) : ViewModel() {
@@ -52,7 +54,10 @@ internal class ForumSearchModel(private val http: SiteHttp) : ViewModel() {
 
     fun start(query: SearchQuery) = load(query.url(), false)
     fun next() = state.value.next?.let { load(it, true) }
-    fun retry() = state.value.url?.let { load(it, false) }
+    fun retry() {
+        val previous = state.value
+        previous.failedPage?.let { load(it, it != previous.url && previous.entries != null) }
+    }
 
     private fun load(url: HttpUrl, append: Boolean) {
         request?.cancel()
@@ -65,7 +70,7 @@ internal class ForumSearchModel(private val http: SiteHttp) : ViewModel() {
                 ForumSearchState(entries = entries, next = page.next?.takeUnless { append && entries.size == old.entries?.size },
                     url = if (append) old.url else url)
             } catch (e: FavoritesFailure) {
-                mutable.value.copy(loading = false, error = e.failure)
+                mutable.value.copy(loading = false, error = e.failure, failedPage = url)
             }
         }
     }
@@ -76,17 +81,24 @@ internal fun ForumSearchScreen(
     model: ForumSearchModel,
     forum: String?,
     topic: String?,
+    initialAuthor: String,
+    initialPosts: Boolean,
     open: (PageKey) -> Unit,
     external: (String) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var author by rememberSaveable { mutableStateOf("") }
-    var source by rememberSaveable { mutableStateOf(if (topic != null) "pst" else "all") }
+    var author by rememberSaveable { mutableStateOf(initialAuthor) }
+    var source by rememberSaveable { mutableStateOf(if (topic != null || initialAuthor.isNotBlank() && initialPosts) "pst" else "all") }
     var sort by rememberSaveable { mutableStateOf("dd") }
     var subforums by rememberSaveable { mutableStateOf(true) }
-    var posts by rememberSaveable { mutableStateOf(true) }
-    var filters by rememberSaveable { mutableStateOf(false) }
+    var posts by rememberSaveable { mutableStateOf(initialPosts) }
+    var filters by rememberSaveable { mutableStateOf(initialAuthor.isNotBlank()) }
+    LaunchedEffect(model, initialAuthor) {
+        if (initialAuthor.isNotBlank() && state.url == null) {
+            model.start(SearchQuery(query, author, forum, topic, subforums, source, sort, posts))
+        }
+    }
     val sources = mapOf("all" to "Везде", "top" to "В заголовках", "pst" to "В сообщениях")
     val sorts = mapOf("dd" to "Сначала новые", "da" to "Сначала старые", "rel" to "По релевантности")
 
@@ -114,7 +126,7 @@ internal fun ForumSearchScreen(
         }
         if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         state.error?.let { error ->
-            item { Failure(error, false, { model.retry() }) { state.url?.let { external(it.toString()) } } }
+            item { Failure(error, false, { model.retry() }) { state.failedPage?.let { external(it.toString()) } } }
         }
         if (state.entries?.isEmpty() == true) item { Text("Ничего не найдено", Modifier.padding(20.dp)) }
         items(state.entries.orEmpty(), key = { it.key.url }) { entry -> EntryRow(entry) { open(entry.key) } }

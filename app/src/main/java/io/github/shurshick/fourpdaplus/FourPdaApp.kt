@@ -35,6 +35,7 @@ class FourPdaApp : Application() {
     internal val pages by lazy { PageRepository(database.pages(), http, history = history) }
     internal fun forumPages(account: ForumAccount) = PageRepository(
         database.pages(), SiteHttp(pageClient(account.http)), persist = false, history = history, owner = account.id,
+        authorized = { auth.account.value?.http == account.http && account.cookies.memberId() == account.id },
     )
     internal val catalog by lazy { ForumCatalog { assets.open("forum_catalog.json") } }
 }

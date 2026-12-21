@@ -18,7 +18,22 @@ data class Entry(
 )
 
 sealed interface Page {
-    data class Listing(val title: String, val entries: List<Entry>, val next: PageKey?, val pager: ForumPager? = null) : Page
+    data class Listing(
+        val title: String,
+        val entries: List<Entry>,
+        val next: PageKey?,
+        val pager: ForumPager? = null,
+        val emptyMessage: String? = null,
+        val qmsRecipient: String? = null,
+    ) : Page
+
+    data class QmsChat(val reader: Reader, val messages: List<QmsMessage>, val canReply: Boolean) : Page
+
+    data class Reputation(
+        val title: String,
+        val items: List<ReputationEvent>,
+        val pager: ForumPager?,
+    ) : Page
     data class Reader(
         val title: String,
         val html: String,
@@ -48,6 +63,10 @@ internal class FourPdaParser : PageParser {
             PageKind.Profile -> profile(doc)
             PageKind.Rules -> rules(doc)
             PageKind.Writers -> writers(doc)
+            PageKind.Mentions -> parseMentions(doc)
+            PageKind.Leaders -> parseLeaders(doc)
+            PageKind.Reputation -> parseReputation(doc)
+            PageKind.Qms -> parseQms(doc)
         }
     }
 
@@ -188,7 +207,13 @@ internal class FourPdaParser : PageParser {
 
     private fun profile(doc: Document): Page.Reader? {
         val title = doc.selectFirst(".user-box h1, h1.profile-name")?.text()?.takeIf(String::isNotBlank) ?: return null
-        val card = doc.selectFirst(".user-profile-list, .user-box") ?: return null
+        val box = doc.selectFirst(".user-box") ?: return null
+        val card = (box.closest("ul") ?: box).clone()
+        card.select("h1, script, style, form, button, iframe").remove()
+        for (link in card.select("a[href]")) {
+            val url = Site.link(doc.location(), link.attr("href"))
+            if (url?.encodedPath == forumHome.encodedPath && Site.destination(url) == null) link.unwrap()
+        }
         return Page.Reader(title, clean(card.html(), doc.location()))
     }
 

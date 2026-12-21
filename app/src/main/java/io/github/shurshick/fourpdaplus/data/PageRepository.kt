@@ -63,8 +63,10 @@ internal class PageRepository(
     private val persist: Boolean = true,
     private val history: TopicHistory? = null,
     private val owner: String = "guest",
+    private val authorized: () -> Boolean = { false },
 ) {
     suspend fun cached(key: PageKey): RestoredPage? = withContext(Dispatchers.Default) {
+        if (key.privatePage()) return@withContext null
         val cached = try {
             cache.get(key.kind.name, key.url)
         } catch (_: SQLiteException) {
@@ -93,18 +95,37 @@ internal class PageRepository(
         dao.trim(owner)
     }
 
+    suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String): PageKey? {
+        if (!authorized() || key.kind != PageKind.Qms) return null
+        return createQmsThread(http, key, recipient, title, text)?.takeIf { authorized() }
+    }
+
+    suspend fun sendQms(key: PageKey, previous: Page.QmsChat, text: String): Page.QmsChat? {
+        if (!authorized() || key.kind != PageKind.Qms || !previous.canReply) return null
+        val reply = sendQmsMessage(http, key, text)
+        if (reply is FetchResult.Failed && reply.failure.reason in setOf(FailureReason.Challenge, FailureReason.Forbidden)) return null
+        val next = (refresh(key) as? RefreshResult.Content)?.value as? Page.QmsChat ?: return null
+        val prior = previous.messages.map(QmsMessage::id).toSet()
+        val normalized = text.trim().replace(Regex("""\s+"""), " ")
+        return next.takeIf { chat -> chat.messages.any { it.outgoing && it.id.isNotBlank() && it.id !in prior && it.text == normalized } }
+    }
+
     suspend fun refresh(key: PageKey): RefreshResult {
-        return when (val result = http.get(key.url)) {
-            is FetchResult.Failed -> RefreshResult.Failed(result.failure)
+        if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        val url = if (key.kind == PageKind.Qms) Site.link(key.url, key.url) else null
+        val response = if (url != null && url.queryParameter("t") != null) qmsChatPage(http, url) else http.get(key.url)
+        if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        return when (response) {
+            is FetchResult.Failed -> RefreshResult.Failed(response.failure)
             is FetchResult.Ok -> withContext(Dispatchers.Default) {
-                val source = result.page
+                val source = response.page
                 val page = parser.parse(key, source) ?: return@withContext RefreshResult.Failed(
                     LoadFailure(FailureReason.Unexpected, source.millis, 200),
                 )
                 if (page is Page.Reader && key.kind == PageKind.Topic) {
                     try { recordVisit(page, key, source.url) } catch (_: SQLiteException) { }
                 }
-                val saved = if (!persist) true else try {
+                val saved = if (!persist || key.privatePage()) true else try {
                     cache.put(CachedPage(key.kind.name, key.url, source.url, source.html, System.currentTimeMillis()))
                     cache.trim()
                     true
@@ -116,3 +137,5 @@ internal class PageRepository(
         }
     }
 }
+
+private fun PageKey.privatePage() = kind == PageKind.Mentions || kind == PageKind.Qms

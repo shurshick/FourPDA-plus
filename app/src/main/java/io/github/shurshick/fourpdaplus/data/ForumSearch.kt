@@ -50,17 +50,7 @@ internal fun parseSearch(page: HtmlPage): SearchResults? {
     if (!current.queryParameter("act").equals("search", true)) return null
     val doc = Jsoup.parse(page.html, page.url)
     if (doc.selectFirst("form#auth") != null) return null
-    val posts = doc.select(".cat_name:has(a[href*=showtopic]), .topic_title_post:has(a[href*=showtopic])").mapNotNull { row ->
-        val anchors = row.select("a[href*=showtopic]")
-        val title = anchors.firstOrNull()?.text()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-        val bodyRow = row.parents().firstOrNull { parent ->
-            parent.select(".post_body").size == 1 && parent.select(".cat_name, .topic_title_post").size == 1
-        }
-        val post = bodyRow?.selectFirst(".post_date a[href*=p=], a[href*=view=findpost]")?.absUrl("href")
-        val link = Site.link(page.url, post ?: anchors.firstOrNull()?.attr("href").orEmpty())?.let(Site::destination) ?: return@mapNotNull null
-        Entry(link, title, bodyRow?.selectFirst(".post_body")?.text().orEmpty().take(600),
-            bodyRow?.selectFirst(".post_date")?.text().orEmpty())
-    }
+    val posts = forumPostEntries(doc, ".cat_name, .topic_title_post")
     val topics = doc.select("table:has(th:contains(Название темы)) tr:has(td), .topic_title:has(a[href*=showtopic])")
         .mapNotNull { row ->
             val anchor = row.selectFirst("a[id^=tid-link][href], a[href*=showtopic]:not([href*=view=])") ?: return@mapNotNull null

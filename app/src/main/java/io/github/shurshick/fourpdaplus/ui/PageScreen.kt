@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,9 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +70,8 @@ import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.Attachment
 import io.github.shurshick.fourpdaplus.data.attachmentLink
 import io.github.shurshick.fourpdaplus.data.topicId
+import io.github.shurshick.fourpdaplus.data.reputationPage
+import io.github.shurshick.fourpdaplus.data.qmsPage
 import org.jsoup.nodes.Entities
 
 @Composable
@@ -81,10 +86,25 @@ internal fun PageScreen(
     share: (PageKey) -> Unit,
     favorite: (String) -> Unit,
     search: (String?, String?) -> Unit,
+    searchAuthor: (String, Boolean) -> Unit,
     compose: (ComposerTarget) -> Unit,
     markRead: ((String, () -> Unit) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var newQms by rememberSaveable { mutableStateOf(false) }
+    if (newQms) {
+        NewQmsDialog(state.qmsSending, state.qmsError, viewModel::createQms) {
+            newQms = false
+            viewModel.qmsDialogHandled()
+        }
+    }
+    LaunchedEffect(state.newQmsPage) {
+        state.newQmsPage?.let {
+            newQms = false
+            viewModel.qmsDialogHandled()
+            navigate(it)
+        }
+    }
     val browser = { openExternal(key.url) }
     var filters by remember { mutableStateOf(false) }
     var confirmRead by remember { mutableStateOf(false) }
@@ -94,7 +114,9 @@ internal fun PageScreen(
     var showFind by remember { mutableStateOf(false) }
     var findText by remember { mutableStateOf("") }
     var reader: WebView? by remember { mutableStateOf(null) }
-    val forumId = Site.link(key.url, key.url)?.queryParameter("showforum")
+    val url = Site.link(key.url, key.url)
+    val forumId = url?.queryParameter("showforum")
+    val profileId = url?.queryParameter("showuser")?.takeIf { key.kind == PageKind.Profile }
     Column(Modifier.fillMaxSize()) {
         if (state.loading && state.value == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -110,6 +132,10 @@ internal fun PageScreen(
                         TextButton(onClick = viewModel::refresh, enabled = !state.loading) {
                             Text(if (state.loading) "Обновляем…" else "Обновить")
                         }
+                        if (key.kind == PageKind.Qms) url?.queryParameter("mid")?.let { member ->
+                            TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
+                            if (content.qmsRecipient != null) TextButton(onClick = { newQms = true }) { Text("Новый диалог") }
+                        }
                         if (forumId != null) {
                             TextButton(onClick = { filters = true }) { Text("Фильтры") }
                             if (markRead != null) TextButton(onClick = { confirmRead = true }) { Text("Прочитано") }
@@ -120,10 +146,13 @@ internal fun PageScreen(
                         }
                     }
                 }
-                val unreadFirst = Site.link(key.url, key.url)?.queryParameter("fp_unread") == "1"
+                if (content.entries.isEmpty()) content.emptyMessage?.let { message ->
+                    item { Text(message, Modifier.padding(20.dp)) }
+                }
+                val unreadFirst = url?.queryParameter("fp_unread") == "1"
                 val entries = if (unreadFirst) content.entries.sortedByDescending { it.unread } else content.entries
                 items(entries, key = { it.key.url }) { entry ->
-                    if (entry.key.kind != PageKind.Topic) EntryRow(entry) { navigate(entry.key) }
+                    if (entry.key.kind != PageKind.Topic || key.kind == PageKind.Mentions) EntryRow(entry) { navigate(entry.key) }
                     else {
                         var menu by remember { mutableStateOf(false) }
                         EntryRow(entry, actions = {
@@ -152,8 +181,39 @@ internal fun PageScreen(
                     }
                 }
             }
+            is Page.Reputation -> ReputationList(content, key, navigate, viewModel::refresh, state.loading)
+            is Page.QmsChat -> Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
+                FlowRow(Modifier.padding(horizontal = 12.dp)) {
+                    url?.queryParameter("mid")?.let { member ->
+                        TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
+                    }
+                    TextButton(onClick = viewModel::refresh, enabled = !state.loading && !state.qmsSending) { Text("Обновить") }
+                }
+                Reader(content.reader, key, { href ->
+                    val target = Site.link(key.url, href)?.let(Site::destination)
+                    if (target == null) openExternal(href) else navigate(target)
+                }, Modifier.weight(1f).fillMaxWidth(), {})
+                if (content.canReply) {
+                    state.qmsError?.let {
+                        Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+                    }
+                    OutlinedTextField(state.qmsDraft, viewModel::qmsText,
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !state.qmsSending,
+                        label = { Text("Сообщение QMS") }, minLines = 1, maxLines = 4)
+                    TextButton(onClick = viewModel::sendQms, enabled = !state.loading && !state.qmsSending && state.qmsDraft.isNotBlank(),
+                        modifier = Modifier.align(Alignment.End).padding(end = 12.dp)) {
+                        Text(if (state.qmsSending) "Отправляем…" else "Отправить")
+                    }
+                }
+            }
             is Page.Reader -> {
                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (profileId != null) {
+                        TextButton(onClick = { navigate(reputationPage(profileId)) }) { Text("Репутация") }
+                        TextButton(onClick = { searchAuthor(content.title, true) }) { Text("Сообщения") }
+                        TextButton(onClick = { searchAuthor(content.title, false) }) { Text("Темы") }
+                        TextButton(onClick = { navigate(qmsPage(profileId)) }) { Text("QMS") }
+                    }
                     topicId(key.url)?.let { id ->
                         val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
                         if (parent != null) TextButton(onClick = {
@@ -321,7 +381,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
             Spacer(Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
                 .height(28.dp).fillMaxWidth(0.009f).background(colors.primary))
         }
-        val compact = item.key.kind == PageKind.Topic || actions != null
+        val compact = item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
         val verticalPadding = if (compact) 10.dp else 16.dp
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = if (actions == null) 20.dp else 52.dp,
             top = verticalPadding, bottom = verticalPadding)) {
