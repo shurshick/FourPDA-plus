@@ -10,6 +10,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Cookie
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -127,6 +128,18 @@ internal fun pageClient(connection: OkHttpClient): OkHttpClient = connection.new
 internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnection())) {
     suspend fun get(url: String, trace: NetworkTrace? = null): FetchResult =
         exchange(Request.Builder().url(url.toHttpUrl()).tag(NetworkTrace::class.java, trace).build(), client)
+
+    suspend fun desktopTopic(url: String): FetchResult {
+        val target = Site.link(url, url)
+        if (target == null || Site.destination(target)?.kind != PageKind.Topic) {
+            return FetchResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        }
+        // The forum's full layout sends signatures when the account has them enabled.
+        val view = Cookie.Builder().name("deskver").value("1").hostOnlyDomain(target.host).path("/").secure().build()
+        val cookies = client.cookieJar.loadForRequest(target).filterNot { it.name == view.name }
+        val transport = client.newBuilder().cookieJar(ForumCookies(cookies + view)).build()
+        return exchange(Request.Builder().url(target).build(), transport)
+    }
 
     suspend fun attachments(topic: String): AttachmentListResult {
         val request = Request.Builder().url(attachmentIndex(topic)).build()

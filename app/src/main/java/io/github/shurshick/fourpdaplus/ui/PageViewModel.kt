@@ -18,6 +18,7 @@ import io.github.shurshick.fourpdaplus.data.readerFileName
 import io.github.shurshick.fourpdaplus.data.writeReaderExport
 import java.io.IOException
 import kotlin.time.TimeSource
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,9 +45,10 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
     val state = mutableState.asStateFlow()
     val qmsDraft = TextFieldState()
     private var exportPage: Page.Reader? = null
+    private var refreshJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             val started = TimeSource.Monotonic.markNow()
             val cached = repository.cached(key)
             if (cached != null) {
@@ -92,7 +94,8 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
     fun refresh() {
         if (mutableState.value.loading || mutableState.value.qmsSending) return
         mutableState.update { it.copy(loading = true, failure = null) }
-        viewModelScope.launch { fetch() }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch { fetch() }
     }
 
     fun clearQmsError() {
@@ -142,6 +145,9 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
                     fromCache = false,
                     failure = if (result.saved) null else LoadFailure(FailureReason.Storage, 0),
                 )
+                val page = result.value as? Page.Reader ?: return
+                val enriched = repository.topicSignatures(key, result.url, page)
+                if (enriched !== page) mutableState.update { it.copy(value = enriched) }
             }
             is RefreshResult.Failed -> {
                 Log.d("FourPda", "${key.kind} ${result.failure}")

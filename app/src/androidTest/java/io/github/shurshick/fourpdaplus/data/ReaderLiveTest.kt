@@ -2,6 +2,7 @@ package io.github.shurshick.fourpdaplus.data
 
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,7 +16,13 @@ import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.MainActivity
+import io.github.shurshick.fourpdaplus.preferences
+import io.github.shurshick.fourpdaplus.ui.ThemeChoice
+import io.github.shurshick.fourpdaplus.ui.themeChoice
+import io.github.shurshick.fourpdaplus.ui.writeTheme
+import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
@@ -25,6 +32,76 @@ import org.jsoup.Jsoup
 class ReaderLiveTest {
     private val instrument = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrument.targetContext.applicationContext as FourPdaApp
+
+    @Test fun readsLiveTopicPostPresentation(): Unit = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("topicPresentation4pda") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val target = forumHome.newBuilder().addQueryParameter("showtopic", "1117490")
+            .addQueryParameter("view", "findpost").addQueryParameter("p", "146564410").build().toString()
+        val key = PageKey(PageKind.Topic, target)
+        val repo = app.forumPages(account)
+        val response = repo.refresh(key) as RefreshResult.Content
+        val original = response.value as Page.Reader
+        val enriched = repo.topicSignatures(key, response.url, original)
+        val posts = Jsoup.parseBodyFragment(enriched.html).select("section.forum-post")
+        check(posts.size > 1 && posts.all { it.children().any { node -> node.hasClass("post-header") } })
+        check(posts.any { it.selectFirst(".post-byline small") != null && it.selectFirst(".post-byline span") != null })
+        val signatures = posts.count { it.selectFirst("footer.post-signature") != null }
+        check(signatures > 0) { "No signatures attached to the mobile posts of a live topic" }
+        Log.i("TopicPresentation", "Matched $signatures signatures to ${posts.size} posts in DNS Club")
+        val signed = posts.filter { it.selectFirst("footer.post-signature") != null }
+            .minBy { it.selectFirst(".post-text")?.text()?.length ?: Int.MAX_VALUE }
+        val signedUrl = forumHome.newBuilder().addQueryParameter("showtopic", "1117490")
+            .addQueryParameter("view", "findpost").addQueryParameter("p", signed.id().removePrefix("entry")).build()
+        open(PageKey(PageKind.Topic, signedUrl.toString()))
+        await("Подпись")
+        Log.i("TopicPresentation", "Found a signature in the rendered post")
+
+        val topic = PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=1116225&st=20")
+        val previous = app.preferences.themeChoice().first()
+        try {
+            for ((choice, header) in listOf(
+                ThemeChoice.Light to 0xFFE8EFF8.toInt(),
+                ThemeChoice.Dark to 0xFF222D3C.toInt(),
+                ThemeChoice.Amoled to 0xFF131B28.toInt(),
+            )) {
+                app.preferences.writeTheme(choice)
+                open(topic)
+                await("#21")
+                await("Действия с сообщением")
+                if (args.getString("topicScreenshots") == "true") captureTopicTheme(choice, header)
+            }
+        } finally {
+            app.preferences.writeTheme(previous)
+        }
+    }
+
+    private suspend fun captureTopicTheme(choice: ThemeChoice, header: Int) {
+        withTimeout(10_000) {
+            while (true) {
+                val bitmap = instrument.uiAutomation.takeScreenshot()
+                try {
+                    val left = bitmap.width / 5
+                    val right = bitmap.width * 4 / 5
+                    val visibleHeader = (bitmap.height / 8 until bitmap.height * 4 / 5 step 5).any { y ->
+                        (left..right step 35).all { x -> bitmap.getPixel(x, y) == header }
+                    }
+                    if (visibleHeader) {
+                        File(app.cacheDir, "topic-${choice.name.lowercase()}.png").outputStream().use { stream ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                        }
+                        Log.i("TopicPresentation", "Rendered ${choice.name} topic headers on device")
+                        return@withTimeout
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+                delay(300)
+            }
+        }
+    }
 
     @Test fun opensTopicMenusPagesAndQuoteForm(): Unit = runBlocking {
         requireLive()

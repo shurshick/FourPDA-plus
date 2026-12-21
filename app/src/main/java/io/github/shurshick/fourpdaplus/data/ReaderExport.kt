@@ -39,13 +39,15 @@ internal fun readerExportHtml(key: PageKey, page: Page.Reader): String {
         .attr("content", "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'")
     document.head().appendElement("style").appendText(
         """
-        :root { color-scheme: light dark }
+        :root { color-scheme: light dark; --post-surface: Canvas; --post-header: #eaf0f7;
+          --post-line: #ccd6e2; --post-muted: #465469; --post-quote: #6b788b }
+        @media (prefers-color-scheme: dark) {
+          :root { --post-header: #222d3c; --post-line: #40516a; --post-muted: #becbdc; --post-quote: #8493a7 }
+        }
         body { max-width: 72ch; margin: auto; padding: 1rem; font: 1rem/1.55 system-ui, sans-serif; overflow-wrap: anywhere }
         h1 { font-size: 1.45rem; line-height: 1.25; margin: 0 0 .45rem }
         nav { margin-bottom: .9rem }
-        section { padding: .65rem 0; border-top: 1px solid }
-        .post-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem }
-        .post-meta a { font-weight: 650 }
+        $TOPIC_POST_STYLES
         blockquote, details { margin: .4rem 0; padding: .3rem .65rem; border-inline-start: .18rem solid }
         summary { cursor: pointer }
         pre { white-space: pre-wrap }

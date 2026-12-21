@@ -56,6 +56,8 @@ internal fun interface PageParser {
     fun parse(key: PageKey, page: HtmlPage): Page?
 }
 
+private val postFontSize = Regex("""(?:^|;)\s*font-size\s*:\s*(\d{1,2}(?:\.\d+)?)\s*(pt|px)\s*(?=;|$)""", RegexOption.IGNORE_CASE)
+
 internal class FourPdaParser : PageParser {
     override fun parse(key: PageKey, page: HtmlPage): Page? {
         val doc = Jsoup.parse(page.html, page.url)
@@ -110,7 +112,7 @@ internal class FourPdaParser : PageParser {
             body.appendElement("h2").text("Комментарии")
             body.appendChild(comments.clone())
         }
-        return Page.Reader(title, clean(body.html(), doc.location()))
+        return Page.Reader(title, cleanPageHtml(body.html(), doc.location()))
     }
 
     private fun topics(doc: Document): Page.Listing? {
@@ -152,31 +154,57 @@ internal class FourPdaParser : PageParser {
         val editablePosts = mutableSetOf<String>()
         val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url))
         for (post in posts) {
-            val section = body.appendElement("section")
+            val section = body.appendElement("section").addClass("forum-post")
+            val row = post.closest("[data-post]") ?: post.parents().firstOrNull {
+                it.selectFirst(".post_nick, .post_date") != null && it.select(".post_body").size == 1
+            }
             val id = post.id().removePrefix("post-main-").takeIf { it.matches(Regex("""\d{1,15}""")) }
+                ?: row?.attr("data-post")?.takeIf { it.matches(Regex("""\d{1,15}""")) }
             if (id != null) section.attr("id", "entry$id")
-            val row = post.parents().firstOrNull { it.selectFirst(".post_nick, .post_date") != null }
             val header = section.appendElement("header").addClass("post-header")
             val metadata = header.appendElement("div").addClass("post-meta")
-            val author = row?.selectFirst(".post_nick")
+            val sourceHeader = row?.selectFirst(".post_header") ?: row
+            val author = sourceHeader?.selectFirst(".post_nick")
             val profile = author?.selectFirst("a[href*=showuser]")
             val name = author?.postAuthorName().orEmpty()
             if (profile != null) metadata.appendElement("a").attr("href", profile.attr("href"))
                 .text(name.ifBlank { "Профиль" })
             else if (name.isNotBlank()) metadata.appendElement("b").text(name)
-            row?.selectFirst(".post_date")?.text()?.takeIf(String::isNotBlank)?.let { date ->
-                metadata.appendElement("small").text(date)
+            sourceHeader?.selectFirst(".post_date")?.let { date ->
+                val number = date.select("a").firstOrNull { it.text().matches(Regex("""#\d+""")) }
+                val timestamp = date.ownText().trim(' ', '|', '\u00a0').ifBlank {
+                    date.clone().apply { select("a").remove() }.text().trim(' ', '|', '\u00a0')
+                }
+                if (timestamp.isNotBlank() || number != null) {
+                    val byline = metadata.appendElement("div").addClass("post-byline")
+                    if (timestamp.isNotBlank()) byline.appendElement("small").text(timestamp)
+                    number?.let { byline.appendElement("span").text(it.text()) }
+                }
             }
+            val signature = post.children().firstOrNull { it.`is`(".signature, .post_signature") }
+                ?: row?.select(".signature, .post_signature")?.firstOrNull { it.closest(".post_body") == null }
             val message = post.clone()
             message.select("[id]").removeAttr("id")
-            for (spoiler in message.select(".post-block.spoil:has(> .block-body)")) {
-                val details = Element("details")
-                details.appendElement("summary").text(spoiler.children().firstOrNull { it.hasClass("block-title") }?.text().orEmpty().ifBlank { "Спойлер" })
-                spoiler.children().firstOrNull { it.hasClass("block-body") }?.childNodesCopy()?.forEach(details::appendChild)
-                spoiler.replaceWith(details)
-            }
-            for (quote in message.select(".post-block.quote:has(> .block-body)")) {
-                quote.tagName("blockquote")
+            message.children().filter { it.`is`(".signature, .post_signature") }.forEach(Element::remove)
+            for (block in message.select(".post-block:has(> .block-body)").asReversed()) {
+                val label = block.children().firstOrNull { it.hasClass("block-title") }
+                val content = block.children().first { it.hasClass("block-body") }
+                when {
+                    block.hasClass("spoil") -> {
+                        val details = Element("details")
+                        details.appendElement("summary").text(label?.text().orEmpty().ifBlank { "Спойлер" })
+                        content.childNodesCopy().forEach(details::appendChild)
+                        block.replaceWith(details)
+                    }
+                    block.hasClass("quote") -> {
+                        block.tagName("blockquote")
+                        label?.tagName("header")
+                    }
+                    block.hasClass("code") && content.selectFirst("pre") == null -> {
+                        val code = content.wholeText()
+                        content.empty().tagName("pre").appendElement("code").text(code)
+                    }
+                }
             }
             if (id != null) {
                 header.appendElement("a").addClass("post-menu").attr("aria-label", "Действия с сообщением")
@@ -188,8 +216,24 @@ internal class FourPdaParser : PageParser {
                     } == true
                 } == true) editablePosts.add(id)
             }
+            val sizes = message.select("span[style]").mapNotNull { span ->
+                val size = postFontSize.find(span.attr("style")) ?: return@mapNotNull null
+                val value = size.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
+                val pixels = if (size.groupValues[2].equals("pt", true)) value * 4 / 3 else value
+                when {
+                    pixels >= 23 -> span to "post-size-heading"
+                    pixels >= 18 -> span to "post-size-large"
+                    pixels <= 13 -> span to "post-size-small"
+                    else -> null
+                }
+            }
+            val editNotes = message.select(".edit, .post-edit-reason")
             message.select("[class]").removeAttr("class")
+            sizes.forEach { (span, style) -> span.addClass(style) }
+            editNotes.addClass("post-edit-note")
             section.appendChild(message.addClass("post-text"))
+            signature?.let { postSignature(it, doc.location()) }?.let(section::appendChild)
+            section.select("img[src]").attr("loading", "lazy")
         }
         val pager = forumPager(doc, PageKind.Topic)
         val forum = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
@@ -200,7 +244,7 @@ internal class FourPdaParser : PageParser {
         }.distinct()
         return Page.Reader(
             title,
-            clean(body.html(), doc.location()),
+            cleanPageHtml(body.html(), doc.location()),
             pager?.previous ?: neighbor(doc, PageKind.Topic, false),
             pager?.next ?: neighbor(doc, PageKind.Topic, true),
             doc.selectFirst(".pagination .pagecurrent")?.text(),
@@ -220,7 +264,7 @@ internal class FourPdaParser : PageParser {
     private fun rules(doc: Document): Page.Reader? {
         val content = doc.selectFirst(".tablepad, .postcolor") ?: return null
         val title = doc.selectFirst(".maintitle")?.text().orEmpty().ifBlank { "Правила форума" }
-        return Page.Reader(title, clean(content.html(), doc.location()))
+        return Page.Reader(title, cleanPageHtml(content.html(), doc.location()))
     }
 
     private fun writers(doc: Document): Page.Listing? {
@@ -245,16 +289,20 @@ internal class FourPdaParser : PageParser {
             ?.first?.let { PageKey(kind, it.toString()) }
     }
 
-    private fun clean(html: String, base: String): String = Jsoup.clean(
-        html,
-        base,
-        Safelist.relaxed()
-            .addTags("section", "header", "footer", "details", "summary", "s")
-            .addAttributes("section", "id")
-            .addAttributes("header", "class")
-            .addAttributes("div", "class")
-            .addAttributes("a", "class", "aria-label")
-            .removeProtocols("img", "src", "http")
-            .addEnforcedAttribute("a", "rel", "noreferrer"),
-    )
 }
+
+internal fun cleanPageHtml(html: String, base: String): String = Jsoup.clean(
+    html,
+    base,
+    Safelist.relaxed()
+        .addTags("section", "header", "footer", "details", "summary", "s")
+        .addAttributes("section", "id", "class")
+        .addAttributes("header", "class")
+        .addAttributes("footer", "class")
+        .addAttributes("img", "loading")
+        .addAttributes("span", "class")
+        .addAttributes("div", "class")
+        .addAttributes("a", "class", "aria-label")
+        .removeProtocols("img", "src", "http")
+        .addEnforcedAttribute("a", "rel", "noreferrer"),
+)

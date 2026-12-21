@@ -62,7 +62,7 @@ internal val historyMigration = object : Migration(1, 2) {
 internal data class RestoredPage(val value: Page, val storedAt: Long)
 
 internal sealed interface RefreshResult {
-    data class Content(val value: Page, val saved: Boolean, val responseMillis: Long) : RefreshResult
+    data class Content(val value: Page, val saved: Boolean, val responseMillis: Long, val url: String) : RefreshResult
     data class Failed(val failure: LoadFailure) : RefreshResult
 }
 
@@ -120,6 +120,14 @@ internal class PageRepository(
         return next.takeIf { chat -> chat.messages.any { it.outgoing && it.id.isNotBlank() && it.id !in prior && it.text == normalized } }
     }
 
+    suspend fun topicSignatures(key: PageKey, url: String, page: Page.Reader): Page.Reader {
+        if (key.kind != PageKind.Topic || !authorized()) return page
+        val source = if (postTarget(key.url) != null) key.url else url
+        val desktop = (http.desktopTopic(source) as? FetchResult.Ok)?.page ?: return page
+        if (!authorized()) return page
+        return withContext(Dispatchers.Default) { mergeTopicSignatures(page, desktop) }
+    }
+
     suspend fun refresh(key: PageKey): RefreshResult {
         if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
         val url = if (key.kind == PageKind.Qms) Site.link(key.url, key.url) else null
@@ -142,7 +150,7 @@ internal class PageRepository(
                 } catch (_: SQLiteException) {
                     false
                 }
-                RefreshResult.Content(page, saved, source.millis)
+                RefreshResult.Content(page, saved, source.millis, source.url)
             }
         }
     }

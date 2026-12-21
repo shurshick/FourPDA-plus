@@ -18,6 +18,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageKind
+import io.github.shurshick.fourpdaplus.data.TOPIC_POST_STYLES
 import io.github.shurshick.fourpdaplus.data.postTarget
 import org.jsoup.nodes.Entities
 
@@ -63,18 +64,10 @@ internal fun Reader(
         details { margin: 6px 0; padding: 6px 8px; border: 1px solid $line; border-radius: 6px }
         blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-left: 3px solid $line }
         ${if (topic) """
-        body { padding: 0 12px 12px; font-size: .95rem; line-height: 1.5 }
-        section + section { border-top: 1px solid $line }
-        section { padding: 4px 0 9px }
-        .post-header { display: flex; align-items: center; gap: 4px; justify-content: space-between; min-height: 34px }
-        .post-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; min-width: 0 }
-        .post-meta a { font-weight: 650; text-decoration: none }
-        .post-meta small { color: $muted; font-size: .75rem }
-        a.post-menu { display: grid; place-items: center; flex: none; width: 44px; height: 44px;
-          border-radius: 8px; color: $muted; font-size: 1.35rem; text-decoration: none }
-        .post-text { margin: 0 }
-        .post-text > p:first-child { margin-top: 0 }
-        .post-text > p:last-child { margin-bottom: 0 }
+        body { max-width: 74ch; padding: 6px 8px 12px; font-family: system-ui, sans-serif;
+          --post-surface: ${colors.surface.toArgb().css()}; --post-header: ${colors.surfaceContainerHigh.toArgb().css()};
+          --post-line: $line; --post-muted: $muted; --post-quote: ${colors.outline.toArgb().css()} }
+        $TOPIC_POST_STYLES
         """ else ""}
         ${if (chat) """
         body { box-sizing: border-box; min-height: 100vh; padding: 4px 10px 6px; max-width: 60ch; font-size: .94rem;

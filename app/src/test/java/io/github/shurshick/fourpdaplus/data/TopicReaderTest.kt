@@ -45,12 +45,18 @@ class TopicReaderTest {
         val html = """
             <title>Тема - 4PDA</title>
             <div id="navstrip"><a href="?showforum=11">Раздел</a></div>
-            <div><div class="post_nick"><div class="dropdown"><a href="#" title="Вставить ник">Участник</a>
+            <div data-post="5"><div class="post_header"><div class="post_nick"><div class="dropdown"><a href="#" title="Вставить ник">Участник</a>
               <a href="#"><i>›</i></a><ul><li><a href="?showuser=22">Профиль</a></li></ul>
-            </div></div><div class="post_date">Вчера</div>
+            </div></div><span class="post_date">Вчера&nbsp;| <a class="makepost_link" href="#entry5">#34</a></span></div>
               <div class="post_body" id="post-main-5"><div class="post-block spoil">
-                <div class="block-title">Подробности</div><div class="block-body">Текст</div>
-              </div><a href="/forum/dl/post/8/file.zip">Вложение</a></div>
+                <div class="block-title">Подробности</div><div class="block-body"><div class="post-block quote">
+                  <div class="block-title"><a href="?showuser=22">Источник цитаты</a></div><div class="block-body">Текст</div>
+                </div></div>
+              </div><span style="font-size:18pt; color:#fff">Подзаголовок</span>
+              <div class="post-block code"><div class="block-body">первая строка<br>  вторая строка</div></div>
+              <span class="edit">Изменено вчера</span>
+              <a href="/forum/dl/post/8/file.zip">Вложение</a></div>
+              <div class="signature"><a href="?showuser=22">Подпись автора</a><script>ignored()</script></div>
               <a href="?act=Post&amp;CODE=08&amp;f=11&amp;t=17&amp;p=5">Редактировать</a>
             </div>
             <div><div class="post_date">Сегодня</div><div class="post_body" id="post-main-6">Ответ</div></div>
@@ -65,6 +71,23 @@ class TopicReaderTest {
         assertEquals("Действия с сообщением", render.selectFirst("#entry5 a.post-menu")?.attr("aria-label"))
         assertEquals(setOf("5"), topic.editablePosts)
         assertEquals("Подробности", render.selectFirst("#entry5 .post-text details summary")?.text())
+        assertEquals("#34", render.selectFirst("#entry5 .post-byline span")?.text())
+        assertEquals("Источник цитаты", render.selectFirst("#entry5 details blockquote > header a")?.text())
+        assertEquals("Подзаголовок", render.selectFirst("#entry5 .post-size-heading")?.text())
+        assertTrue(render.selectFirst("#entry5 pre code")!!.wholeText().contains("\n  вторая строка"))
+        assertEquals("Изменено вчера", render.selectFirst("#entry5 .post-edit-note")?.text())
+        assertEquals("Подпись", render.selectFirst("#entry5 > footer small")?.text())
+        assertEquals("Подпись автора", render.selectFirst("#entry5 > footer a")?.text())
+        assertTrue(render.select("#entry5 .post-text .signature, #entry6 footer, [style], script").isEmpty())
+        assertEquals("Подпись автора", Jsoup.parse(readerExportHtml(key, topic)).selectFirst("#entry5 > footer a")?.text())
         assertNotNull(render.selectFirst("#entry6 a.post-menu[href$=fp_post=6]"))
+        val desktop = HtmlPage(key.url, """
+            <table data-post="6"><tr><td><div class="signature"><a href="?showuser=6">Вторая подпись</a></div></td></tr></table>
+            <table data-post="8"><tr><td><div class="signature">Другая страница</div></td></tr></table>
+        """.trimIndent(), 0)
+        val enriched = Jsoup.parseBodyFragment(mergeTopicSignatures(topic, desktop).html)
+        assertEquals("Подпись автора", enriched.selectFirst("#entry5 footer a")?.text())
+        assertEquals("Вторая подпись", enriched.selectFirst("#entry6 footer a")?.text())
+        assertEquals(2, enriched.select("footer").size)
     }
 }
