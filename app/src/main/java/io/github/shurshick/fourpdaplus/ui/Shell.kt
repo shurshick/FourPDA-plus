@@ -41,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -52,6 +53,9 @@ import androidx.navigation.compose.rememberNavController
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.R
 import io.github.shurshick.fourpdaplus.data.ForumSection
+import io.github.shurshick.fourpdaplus.data.AttachmentDownloader
+import io.github.shurshick.fourpdaplus.data.SiteHttp
+import io.github.shurshick.fourpdaplus.data.pageClient
 import io.github.shurshick.fourpdaplus.data.attachmentLink
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageKind
@@ -69,6 +73,8 @@ private enum class Section(val title: String, val icon: Int) {
 @Composable
 internal fun Shell(app: FourPdaApp, theme: ThemeChoice, onTheme: suspend (ThemeChoice) -> Unit, openExternal: (String) -> Unit) {
     val nav = rememberNavController()
+    LaunchedEffect(app) { app.auth.restore() }
+    val account by app.auth.account.collectAsStateWithLifecycle()
     val current by nav.currentBackStackEntryAsState()
     val route = current?.destination?.route
     val section = Section.entries.firstOrNull { it.name == route }
@@ -84,7 +90,12 @@ internal fun Shell(app: FourPdaApp, theme: ThemeChoice, onTheme: suspend (ThemeC
                         Icon(painterResource(R.drawable.ic_back), "Назад")
                     }
                 },
-                actions = { if (section == Section.News) CategoryMenu { nav.openPage(it) } },
+                actions = {
+                    if (section == Section.News) CategoryMenu { nav.openPage(it) }
+                    if (section == Section.Forum) androidx.compose.material3.TextButton(onClick = { nav.navigate("account") }) {
+                        Text(if (account == null) "Войти" else "Аккаунт")
+                    }
+                },
             )
         },
         bottomBar = {
@@ -113,7 +124,7 @@ internal fun Shell(app: FourPdaApp, theme: ThemeChoice, onTheme: suspend (ThemeC
                     Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) })
                 }
                 composable(Section.Settings.name) {
-                    Themes(theme, { nav.navigate("diagnostics") }) {
+                    Themes(theme, { nav.navigate("diagnostics") }, { nav.navigate("account") }) {
                         scope.launch {
                             try {
                                 onTheme(it)
@@ -123,20 +134,39 @@ internal fun Shell(app: FourPdaApp, theme: ThemeChoice, onTheme: suspend (ThemeC
                         }
                     }
                 }
-                composable("diagnostics") { Diagnostics(viewModel(), { nav.openPage(it) }, openExternal) }
+                composable("diagnostics") { Diagnostics(viewModel(), { nav.openPage(it) }, { nav.navigate("attachments/1116225") }, openExternal) }
                 composable("catalog/{parent}") { entry ->
                     Catalog(app, entry.arguments?.getString("parent"), { nav.navigate("catalog/$it") }, { nav.openPage(it) })
                 }
+                composable("account") {
+                    val factory = viewModelFactory { initializer { AccountModel(app.auth) } }
+                    AccountScreen(viewModel(factory = factory))
+                }
                 composable("attachments/{topic}") { entry ->
                     val topic = requireNotNull(entry.arguments?.getString("topic"))
-                    val factory = viewModelFactory { initializer { AttachmentsModel(topic, null, app.downloads, app.http, app.downloader) } }
-                    AttachmentsScreen(viewModel(factory = factory), { nav.openPage(it) }, openExternal)
+                    val active = account
+                    val factory = viewModelFactory {
+                        initializer {
+                            val http = active?.http?.let { SiteHttp(pageClient(it)) } ?: app.http
+                            val downloader = active?.http?.let(::AttachmentDownloader) ?: app.downloader
+                            AttachmentsModel(topic, null, app.downloads, http, downloader)
+                        }
+                    }
+                    AttachmentsScreen(viewModel(key = "attachments-${active?.http?.hashCode()}", factory = factory),
+                        { nav.openPage(it) }, openExternal)
                 }
                 composable("file/{url}") { entry ->
                     val url = requireNotNull(entry.arguments?.getString("url"))
                     val file = requireNotNull(attachmentLink(Site.HOME, url, ""))
-                    val factory = viewModelFactory { initializer { AttachmentsModel(null, file, app.downloads, app.http, app.downloader) } }
-                    AttachmentsScreen(viewModel(factory = factory), { nav.openPage(it) }, openExternal)
+                    val active = account
+                    val factory = viewModelFactory {
+                        initializer {
+                            val downloader = active?.http?.let(::AttachmentDownloader) ?: app.downloader
+                            AttachmentsModel(null, file, app.downloads, app.http, downloader)
+                        }
+                    }
+                    AttachmentsScreen(viewModel(key = "file-${active?.http?.hashCode()}", factory = factory),
+                        { nav.openPage(it) }, openExternal)
                 }
                 composable("page/{kind}/{url}") { entry ->
                     val kind = PageKind.valueOf(requireNotNull(entry.arguments?.getString("kind")))
@@ -226,8 +256,9 @@ private fun CatalogRow(title: String, description: String, action: () -> Unit) {
 }
 
 @Composable
-private fun Themes(choice: ThemeChoice, openDiagnostics: () -> Unit, select: (ThemeChoice) -> Unit) {
+private fun Themes(choice: ThemeChoice, openDiagnostics: () -> Unit, openAccount: () -> Unit, select: (ThemeChoice) -> Unit) {
     LazyColumn {
+        item { CatalogRow("Аккаунт 4PDA", "Вход и сессия", openAccount) }
         item { Title("Оформление") }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", openDiagnostics) }
         items(ThemeChoice.entries) { option ->

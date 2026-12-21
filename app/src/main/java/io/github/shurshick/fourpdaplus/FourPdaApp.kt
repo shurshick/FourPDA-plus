@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
 import io.github.shurshick.fourpdaplus.data.AttachmentDownloader
+import io.github.shurshick.fourpdaplus.data.AccountStore
+import io.github.shurshick.fourpdaplus.data.ForumAuth
 import io.github.shurshick.fourpdaplus.data.DownloadsStore
 import io.github.shurshick.fourpdaplus.data.ForumCatalog
 import io.github.shurshick.fourpdaplus.data.SiteHttp
@@ -20,6 +22,7 @@ class FourPdaApp : Application() {
         Room.databaseBuilder(this, PublicDatabase::class.java, "public_pages.db").build()
     }
     private val connection by lazy { siteConnection() }
+    internal val auth by lazy { ForumAuth(connection, AccountStore(this)) }
     internal val http by lazy { SiteHttp(pageClient(connection)) }
     internal val downloader by lazy { AttachmentDownloader(connection) }
     internal val downloads by lazy { DownloadsStore(contentResolver) }

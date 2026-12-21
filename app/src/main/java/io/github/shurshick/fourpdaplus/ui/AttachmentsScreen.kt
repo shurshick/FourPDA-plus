@@ -68,6 +68,7 @@ internal data class AttachmentsState(
     val loadingError: LoadFailure? = null,
     val transfer: Transfer? = null,
     val trace: List<String> = emptyList(),
+    val network: String = "",
 )
 
 internal class AttachmentsModel(
@@ -103,8 +104,9 @@ internal class AttachmentsModel(
         }
     }
 
-    fun select(file: Attachment, requestDirectory: () -> Unit) {
+    fun select(file: Attachment, network: String, requestDirectory: () -> Unit) {
         if (transfer?.isCompleted == false || pickingFolderFor != null) return
+        mutableState.update { it.copy(network = network) }
         if (Build.VERSION.SDK_INT >= 29) start(file, null)
         else {
             pickingFolderFor = file
@@ -154,7 +156,7 @@ internal fun AttachmentsScreen(
     var filter by rememberSaveable { mutableStateOf("") }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree(), model::directorySelected)
     val download: (Attachment) -> Unit = { file ->
-        model.select(file) {
+        model.select(file, network(context)) {
             try {
                 folderPicker.launch(null)
             } catch (_: ActivityNotFoundException) {
@@ -204,7 +206,7 @@ internal fun AttachmentsScreen(
                     }
                     if (state.trace.isNotEmpty()) {
                         TextButton(onClick = {
-                            shareNetworkReport(context, "Скачивание вложения\n" + state.trace.joinToString("\n"))
+                            shareNetworkReport(context, "Скачивание вложения\n" + state.network + "\n" + state.trace.joinToString("\n"))
                         }) { Text("Поделиться отчётом") }
                     }
                 } else {

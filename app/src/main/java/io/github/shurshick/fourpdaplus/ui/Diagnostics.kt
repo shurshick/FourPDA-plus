@@ -80,7 +80,12 @@ internal class DiagnosticsModel : ViewModel() {
 }
 
 @Composable
-internal fun Diagnostics(model: DiagnosticsModel, openPage: (PageKey) -> Unit, openExternal: (String) -> Unit) {
+internal fun Diagnostics(
+    model: DiagnosticsModel,
+    openPage: (PageKey) -> Unit,
+    openPocoFiles: () -> Unit,
+    openExternal: (String) -> Unit,
+) {
     val context = LocalContext.current
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,10 +107,11 @@ internal fun Diagnostics(model: DiagnosticsModel, openPage: (PageKey) -> Unit, o
         items(endpoints, key = { it.title }) { endpoint ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Text(endpoint.title, style = MaterialTheme.typography.titleMedium)
-                Row {
+                androidx.compose.foundation.layout.FlowRow {
                     TextButton(onClick = { openExternal(endpoint.url) }) { Text("В браузере") }
                     Site.destination(endpoint.url.toHttpUrl())?.let { key ->
                         TextButton(onClick = { openPage(key) }) { Text("В приложении") }
+                        TextButton(onClick = openPocoFiles) { Text("Вложения") }
                     }
                 }
                 val probe = state.results.firstOrNull { it.title == endpoint.title }
@@ -118,7 +124,7 @@ internal fun Diagnostics(model: DiagnosticsModel, openPage: (PageKey) -> Unit, o
     }
 }
 
-private fun network(context: Context): String {
+internal fun network(context: Context): String {
     val manager = context.getSystemService(ConnectivityManager::class.java)
     val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return "Нет активной сети"
     return listOfNotNull(
