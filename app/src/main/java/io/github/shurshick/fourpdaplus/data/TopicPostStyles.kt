@@ -7,19 +7,40 @@ internal const val TOPIC_POST_STYLES = """
 }
 .post-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-  gap: 4px; min-height: 46px; padding: 0 3px 0 12px;
+  gap: 4px; min-height: 48px; padding: 0 3px 0 5px;
   background: var(--post-header); border-bottom: 1px solid var(--post-line);
 }
-.post-meta { padding: 5px 0; line-height: 1.25 }
-.post-meta > a, .post-meta > b {
-  display: block; font-size: .96rem; font-weight: 700; color: inherit; text-decoration: none;
+.post-meta { display: flex; align-items: center; gap: 3px; min-width: 0; line-height: 1.25 }
+a.post-avatar {
+  display: grid; place-items: center; flex: 0 0 48px; min-height: 48px;
+  color: inherit; text-decoration: none;
 }
-.post-meta > a:hover { text-decoration: underline }
+.post-portrait {
+  position: relative; display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: 50%; overflow: hidden; background: var(--post-surface);
+  box-shadow: inset 0 0 0 1px var(--post-line); color: var(--post-muted);
+  font-size: .85rem; font-weight: 700;
+}
+.post-portrait img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.post-author-details { flex: 1 1 auto; min-width: 0; padding: 5px 0 5px 7px }
+.post-avatar + .post-author-details { padding-left: 0 }
+.post-author-details > a, .post-author-details > b {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: .96rem; font-weight: 700; color: inherit; text-decoration: none;
+}
+.post-author-details > a:hover { text-decoration: underline }
+a.post-avatar:focus-visible, .post-author-details > a:focus-visible { outline-offset: -2px }
 .post-byline {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 9px; margin-top: 2px;
   font-size: .77rem; color: var(--post-muted);
 }
 .post-byline small { font-size: inherit }
+.post-reputation {
+  padding: 0 4px; border-radius: 4px; background: var(--post-surface); white-space: nowrap;
+  font-weight: 600; font-variant-numeric: tabular-nums;
+}
 a.post-menu {
   display: grid; place-items: center; align-self: start; width: 44px; min-height: 44px;
   border-radius: 8px; color: var(--post-muted); font-size: 1.45rem; line-height: 1;

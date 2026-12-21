@@ -5,6 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import android.view.MotionEvent
 
 import android.os.ParcelFileDescriptor
@@ -14,6 +17,8 @@ import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.MainActivity
 import io.github.shurshick.fourpdaplus.preferences
@@ -25,6 +30,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.jsoup.Jsoup
@@ -32,6 +39,66 @@ import org.jsoup.Jsoup
 class ReaderLiveTest {
     private val instrument = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrument.targetContext.applicationContext as FourPdaApp
+
+    @Test fun opensAuthorProfilesFromLiveTopic(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("postAuthor4pda") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val url = forumHome.newBuilder().addQueryParameter("showtopic", "1116225")
+            .addQueryParameter("st", "20").build().toString()
+        val response = (SiteHttp(pageClient(account.http)).get(url) as FetchResult.Ok).page
+        val realHeader = requireNotNull(Jsoup.parse(response.html, response.url).selectFirst(".post_header:has(.post_nick)"))
+        val nick = requireNotNull(realHeader.selectFirst(".post_nick")).postAuthorName()
+        val reputation = requireNotNull(realHeader.selectFirst("a[href*=act=rep][href*=view=history]")).text()
+        val avatarLabel = "Аватар $nick"
+        val post = requireNotNull(realHeader.closest("[data-post]")).attr("data-post")
+        check(post.isNotEmpty() && post.all(Char::isDigit))
+
+        open(PageKey(PageKind.Topic, url))
+        await("Реп. $reputation")
+        await(avatarLabel)
+        val image = "document.querySelector('#entry$post .post-avatar img')"
+        val width = withTimeout(12_000) {
+            var naturalWidth = 0
+            while (naturalWidth == 0) {
+                naturalWidth = evaluateTopic("$image?.naturalWidth || 0").toInt()
+                if (naturalWidth == 0) delay(250)
+            }
+            naturalWidth
+        }
+        Log.i("PostAuthor", "WebView decoded the profile image at $width px")
+        delay(250)
+        val screenshot = instrument.uiAutomation.takeScreenshot()
+        try {
+            File(app.cacheDir, "post-author-header.png").outputStream().use { output ->
+                check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+        } finally {
+            screenshot.recycle()
+        }
+
+        tapWebAction(avatarLabel)
+        await("Действия с профилем")
+        await(nick)
+        back()
+        tapWebAction(nick)
+        await("Действия с профилем")
+        await(nick)
+        Log.i("PostAuthor", "The real avatar and nick opened the same profile. Reputation: $reputation")
+    }
+
+    private suspend fun evaluateTopic(script: String): String = suspendCancellableCoroutine { pending ->
+        fun find(view: View): WebView? = when (view) {
+            is WebView -> view
+            is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+            else -> null
+        }
+        instrument.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single()
+            val web = requireNotNull(find(activity.window.decorView))
+            web.evaluateJavascript(script) { pending.resume(it) }
+        }
+    }
 
     @Test fun readsLiveTopicPostPresentation(): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()

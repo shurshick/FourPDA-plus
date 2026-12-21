@@ -163,24 +163,7 @@ internal class FourPdaParser : PageParser {
             if (id != null) section.attr("id", "entry$id")
             val header = section.appendElement("header").addClass("post-header")
             val metadata = header.appendElement("div").addClass("post-meta")
-            val sourceHeader = row?.selectFirst(".post_header") ?: row
-            val author = sourceHeader?.selectFirst(".post_nick")
-            val profile = author?.selectFirst("a[href*=showuser]")
-            val name = author?.postAuthorName().orEmpty()
-            if (profile != null) metadata.appendElement("a").attr("href", profile.attr("href"))
-                .text(name.ifBlank { "Профиль" })
-            else if (name.isNotBlank()) metadata.appendElement("b").text(name)
-            sourceHeader?.selectFirst(".post_date")?.let { date ->
-                val number = date.select("a").firstOrNull { it.text().matches(Regex("""#\d+""")) }
-                val timestamp = date.ownText().trim(' ', '|', '\u00a0').ifBlank {
-                    date.clone().apply { select("a").remove() }.text().trim(' ', '|', '\u00a0')
-                }
-                if (timestamp.isNotBlank() || number != null) {
-                    val byline = metadata.appendElement("div").addClass("post-byline")
-                    if (timestamp.isNotBlank()) byline.appendElement("small").text(timestamp)
-                    number?.let { byline.appendElement("span").text(it.text()) }
-                }
-            }
+            metadata.addPostAuthor(row?.selectFirst(".post_header") ?: row, doc.location())
             val signature = post.children().firstOrNull { it.`is`(".signature, .post_signature") }
                 ?: row?.select(".signature, .post_signature")?.firstOrNull { it.closest(".post_body") == null }
             val message = post.clone()
