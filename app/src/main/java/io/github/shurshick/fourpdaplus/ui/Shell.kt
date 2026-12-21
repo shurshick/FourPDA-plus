@@ -133,19 +133,29 @@ internal fun Shell(
     val section = Section.entries.firstOrNull { it.name == route }
     val pageKind = current?.arguments?.getString("kind")
     val toolbarTitle = section?.title ?: when (route) {
-        "account" -> "Аккаунт"
+        "account" -> "Аккаунт 4PDA"
         "alerts" -> "Уведомления"
         "notes?topic={topic}&title={title}" -> "Заметки"
         "history" -> "История форума"
-        "diagnostics" -> "Соединение"
+        "diagnostics" -> "Проверка соединения"
         "attachments/{topic}", "file/{url}" -> "Вложения"
-        "search/{forum}/{topic}?author={author}&posts={posts}" -> "Поиск"
+        "catalog/{parent}" -> "Форум"
+        "compose/{mode}/{forum}/{topic}/{post}" -> "Редактор"
+        "search/{forum}/{topic}?author={author}&posts={posts}" -> when {
+            current?.arguments?.getString("topic")?.let { it != "0" } == true -> "Поиск в теме"
+            current?.arguments?.getString("forum")?.let { it != "0" } == true -> "Поиск в разделе"
+            else -> "Поиск по форуму"
+        }
         else -> when (pageKind) {
             PageKind.Topic.name -> "Тема"
             PageKind.Forum.name -> "Форум"
             PageKind.Profile.name -> "Профиль"
             PageKind.Reputation.name -> "Репутация"
             PageKind.Mentions.name -> "Упоминания"
+            PageKind.Article.name -> "Статья"
+            PageKind.Rules.name -> "Правила форума"
+            PageKind.Writers.name -> "Авторы"
+            PageKind.Leaders.name -> "Администрация"
             PageKind.Qms.name -> "QMS"
             else -> "FourPDA+"
         }
@@ -288,7 +298,7 @@ internal fun Shell(
                 ) { entry ->
                     val topic = entry.arguments?.getString("topic")?.takeIf(::noteId)
                     val title = entry.arguments?.getString("title").orEmpty()
-                    val factory = viewModelFactory { initializer { NotesModel(app.notes, app.notesBackup, topic, title) } }
+                    val factory = viewModelFactory { initializer { NotesModel(app.notes, app.notesBackup, app.remoteNotes, topic, title) } }
                     NotesScreen(viewModel(factory = factory), app.notes, { nav.openPage(it) }, openExternal)
                 }
                 composable("history") {
@@ -569,7 +579,7 @@ private fun PreferencesList(
     LazyColumn {
         item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", openAccount) }
         item { CatalogRow("Уведомления", "QMS, упоминания и избранное", openAlerts) }
-        item { CatalogRow("Заметки и резервные копии", "Импорт и экспорт заметок SQLite", openNotes) }
+        item { CatalogRow("Заметки", "Синхронизация и копии SQLite", openNotes) }
         item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", openDiagnostics) }
     }

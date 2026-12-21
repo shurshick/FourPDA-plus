@@ -90,14 +90,14 @@ internal fun Diagnostics(
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Title("Проверка соединения")
+
             Text(
                 "Запустите проверку и откройте те же страницы в браузере на той же сети. Повторите с VPN и сравните два отчёта.",
-                Modifier.padding(horizontal = 20.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Button(enabled = !state.running, onClick = { model.run(network(context)) }) {
-                    Text(if (state.running) "Проверяем…" else "Запустить")
+                    Text(if (state.running) "Проверяем…" else "Проверить сеть")
                 }
                 if (state.results.isNotEmpty()) {
                     TextButton(onClick = { share(context, state) }) { Text("Поделиться отчётом") }

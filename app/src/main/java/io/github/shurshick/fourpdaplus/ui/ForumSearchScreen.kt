@@ -103,14 +103,14 @@ internal fun ForumSearchScreen(
     val sorts = mapOf("dd" to "Сначала новые", "da" to "Сначала старые", "rel" to "По релевантности")
 
     LazyColumn(Modifier.imePadding()) {
-        item { Title(if (topic != null) "Поиск в теме" else if (forum != null) "Поиск в разделе" else "Поиск по форуму") }
+
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it.take(255) }, Modifier.fillMaxWidth(), label = { Text("Поисковый запрос") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         model.start(SearchQuery(query, author, forum, topic, subforums, source, sort, posts))
-                    }, enabled = query.isNotBlank() || author.isNotBlank()) { Text("Искать") }
+                    }, enabled = !state.loading && (query.isNotBlank() || author.isNotBlank())) { Text("Искать") }
                     TextButton(onClick = { filters = !filters }) { Text("Параметры") }
                 }
                 if (filters) {

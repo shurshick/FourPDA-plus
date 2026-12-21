@@ -6,8 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -28,12 +29,13 @@ internal fun AppDock(selected: Section, select: (Section) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
         HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth().height(58.dp).selectableGroup()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).selectableGroup()) {
             for (section in Section.entries) {
                 val active = section == selected
                 val ink = if (active) colors.primary else colors.onSurfaceVariant
                 Column(
-                    Modifier.weight(1f).height(58.dp).selectable(active, role = Role.Tab, onClick = { select(section) }),
+                    Modifier.weight(1f).heightIn(min = 54.dp).selectable(active, role = Role.Tab, onClick = { select(section) })
+                        .padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {

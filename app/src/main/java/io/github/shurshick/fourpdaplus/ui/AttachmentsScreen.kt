@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -204,9 +205,17 @@ internal fun AttachmentsScreen(
         }
         items(visible, key = { it.url.toString() }) { file ->
             val transfer = state.transfer
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Text(file.name, style = MaterialTheme.typography.titleMedium)
-                if (file.size.isNotBlank()) Text(file.size, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(file.name, style = MaterialTheme.typography.titleMedium)
+                        if (file.size.isNotBlank()) Text(file.size, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (transfer?.file != file) {
+                        TextButton(enabled = transfer !is Transfer.Running, onClick = { download(file) }) { Text("Скачать") }
+                    }
+                }
                 if (transfer?.file == file) {
                     TransferRow(transfer, model::cancel, { download(file) }) { uri ->
                         try {
@@ -218,12 +227,8 @@ internal fun AttachmentsScreen(
                     if (state.trace.isNotEmpty()) {
                         TextButton(onClick = { showTrace = true }) { Text("Сетевой отчёт") }
                     }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(enabled = transfer !is Transfer.Running, onClick = { download(file) }) { Text("Скачать") }
-                        file.post?.let { post -> TextButton(onClick = { openPage(post) }) { Text("Сообщение") } }
-                    }
                 }
+                file.post?.let { post -> TextButton(onClick = { openPage(post) }) { Text("К сообщению") } }
             }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp))
         }

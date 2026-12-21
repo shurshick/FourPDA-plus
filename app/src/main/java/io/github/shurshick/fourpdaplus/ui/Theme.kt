@@ -49,6 +49,13 @@ private val light = lightColorScheme(
     onSurfaceVariant = Color(0xFF465469),
     outline = Color(0xFF6B788B),
     outlineVariant = Color(0xFFD8E0EC),
+    surfaceDim = Color(0xFFE0E7F0),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7F9FC),
+    surfaceContainer = Color(0xFFEEF3FA),
+    surfaceContainerHigh = Color(0xFFE8EFF8),
+    surfaceContainerHighest = Color(0xFFE0E8F3),
 )
 
 private val dark = darkColorScheme(
@@ -67,6 +74,13 @@ private val dark = darkColorScheme(
     onSurfaceVariant = Color(0xFFBECBDC),
     outline = Color(0xFF8493A7),
     outlineVariant = Color(0xFF303D50),
+    surfaceDim = Color(0xFF10151E),
+    surfaceBright = Color(0xFF303C4E),
+    surfaceContainerLowest = Color(0xFF0E131A),
+    surfaceContainerLow = Color(0xFF171E2A),
+    surfaceContainer = Color(0xFF1B2533),
+    surfaceContainerHigh = Color(0xFF222D3C),
+    surfaceContainerHighest = Color(0xFF293548),
 )
 
 private val typography = Typography(
@@ -81,7 +95,12 @@ private val typography = Typography(
 @Composable
 internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
     val colors = when {
-        amoled -> dark.copy(background = Color.Black, surface = Color.Black, surfaceVariant = Color(0xFF131B28))
+        amoled -> dark.copy(
+            background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,
+            surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080B10),
+            surfaceContainer = Color(0xFF0E141E), surfaceContainerHigh = Color(0xFF131B28),
+            surfaceContainerHighest = Color(0xFF1C2739), surfaceVariant = Color(0xFF131B28),
+        )
         useDark -> dark
         else -> light
     }

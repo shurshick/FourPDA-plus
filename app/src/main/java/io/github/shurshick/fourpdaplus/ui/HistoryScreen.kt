@@ -28,14 +28,16 @@ internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey)
     val scope = rememberCoroutineScope()
     var clear by remember { mutableStateOf(false) }
     LazyColumn {
-        item { Title("История форума") }
+
         if (visits.isEmpty()) item { Text("Здесь появятся прочитанные темы", Modifier.padding(20.dp)) }
         if (visits.isNotEmpty()) item {
             TextButton(onClick = { clear = true }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Очистить историю") }
         }
         items(visits, key = { it.topic }) { visit ->
             val link = PageKey(PageKind.Topic, visit.url)
-            EntryRow(Entry(link, visit.title)) { open(link) }
+            val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                .format(java.util.Date(visit.openedAt))
+            EntryRow(Entry(link, visit.title, metadata = date)) { open(link) }
         }
     }
     if (clear) AlertDialog(

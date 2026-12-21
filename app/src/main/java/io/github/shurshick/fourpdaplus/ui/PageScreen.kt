@@ -5,7 +5,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -43,10 +44,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -125,10 +130,7 @@ internal fun PageScreen(
     val forumId = url?.queryParameter("showforum")
     val profileId = url?.queryParameter("showuser")?.takeIf { key.kind == PageKind.Profile }
     Column(Modifier.fillMaxSize()) {
-        if (state.loading && state.value == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Загружаем страницу", Modifier.padding(20.dp))
-        }
+        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         val failure = state.failure
         if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
         when (val content = state.value) {
@@ -138,20 +140,28 @@ internal fun PageScreen(
                         key.kind == PageKind.Qms && url?.queryParameter("mid") == null
                     if (!headingInToolbar && key != Site.allNews && content.title.isNotBlank()) Title(content.title)
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = viewModel::refresh, enabled = !state.loading) {
-                            Text(if (state.loading) "Обновляем…" else "Обновить")
+                        IconButton(onClick = viewModel::refresh, enabled = !state.loading) {
+                            Icon(painterResource(R.drawable.ic_refresh), "Обновить")
                         }
                         if (key.kind == PageKind.Qms) url?.queryParameter("mid")?.let { member ->
                             TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
                             if (content.qmsRecipient != null) TextButton(onClick = { newQms = true }) { Text("Новый диалог") }
                         }
                         if (forumId != null) {
-                            TextButton(onClick = { filters = true }) { Text("Фильтры") }
-                            if (markRead != null) TextButton(onClick = { confirmRead = true }) { Text("Прочитано") }
-                            TextButton(onClick = { search(forumId, null) }) { Text("Поиск") }
-                            if (forumId.toLongOrNull() != null) TextButton(onClick = {
-                                compose(ComposerTarget(PostMode.NewTopic, forumId, null, null))
-                            }) { Text("Новая тема") }
+                            IconButton(onClick = { filters = true }) {
+                                Icon(painterResource(R.drawable.ic_filter), "Фильтры")
+                            }
+                            IconButton(onClick = { search(forumId, null) }) {
+                                Icon(painterResource(R.drawable.ic_search), "Поиск по разделу")
+                            }
+                            if (markRead != null || forumId.toLongOrNull() != null) Box {
+                                TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Действия с разделом") {
+                                    if (forumId.toLongOrNull() != null) MenuAction("Новая тема", { topicMenu = false }) {
+                                        compose(ComposerTarget(PostMode.NewTopic, forumId, null, null))
+                                    }
+                                    if (markRead != null) MenuAction("Отметить прочитанным", { topicMenu = false }) { confirmRead = true }
+                                }
+                            }
                         }
                     }
                 }
@@ -191,13 +201,27 @@ internal fun PageScreen(
                     }
                 }
             }
+            is Page.Profile -> if (profileId != null) ProfileScreen(
+                content.value, state.loading, viewModel::refresh,
+                onQms = { navigate(qmsPage(profileId)) },
+                onReputation = { navigate(reputationPage(profileId)) },
+                onPosts = { searchAuthor(content.value.name, true) },
+                onTopics = { searchAuthor(content.value.name, false) },
+                onLink = { link ->
+                    val destination = Site.link(key.url, link)?.let(Site::destination)
+                    if (destination == null) openExternal(link) else navigate(destination)
+                },
+                browser = browser, share = { share(key) },
+            )
             is Page.Reputation -> ReputationList(content, key, navigate, viewModel::refresh, state.loading)
             is Page.QmsChat -> Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
                 FlowRow(Modifier.padding(horizontal = 12.dp)) {
                     url?.queryParameter("mid")?.let { member ->
                         TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
                     }
-                    TextButton(onClick = viewModel::refresh, enabled = !state.loading && !state.qmsSending) { Text("Обновить") }
+                    IconButton(onClick = viewModel::refresh, enabled = !state.loading && !state.qmsSending) {
+                        Icon(painterResource(R.drawable.ic_refresh), "Обновить диалог")
+                    }
                 }
                 Reader(content.reader, key, { href ->
                     val target = Site.link(key.url, href)?.let(Site::destination)
@@ -225,12 +249,7 @@ internal fun PageScreen(
             }
             is Page.Reader -> {
                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (profileId != null) {
-                        TextButton(onClick = { navigate(reputationPage(profileId)) }) { Text("Репутация") }
-                        TextButton(onClick = { searchAuthor(content.title, true) }) { Text("Сообщения") }
-                        TextButton(onClick = { searchAuthor(content.title, false) }) { Text("Темы") }
-                        TextButton(onClick = { navigate(qmsPage(profileId)) }) { Text("QMS") }
-                    }
+
                     topicId(key.url)?.let { id ->
                         val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
                         if (parent != null) TextButton(onClick = {
@@ -386,7 +405,7 @@ internal fun PageScreen(
 internal fun Title(text: String) {
     Text(
         text,
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp).semantics { heading() },
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
     )
@@ -398,8 +417,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
     val background = if (item.unread) colors.primary.copy(alpha = 0.085f) else colors.background
     val foreground = if (item.unread) colors.onBackground else colors.onSurface
     Box(
-        Modifier.fillMaxWidth().background(background).combinedClickable(role = Role.Button, onClick = open)
-            .semantics { if (item.unread) stateDescription = "Есть новые сообщения" },
+        Modifier.fillMaxWidth().background(background),
     ) {
         if (item.unread) {
             Spacer(Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
@@ -407,26 +425,30 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         }
         val compact = item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
         val verticalPadding = if (compact) 10.dp else 16.dp
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = if (actions == null) 20.dp else 52.dp,
-            top = verticalPadding, bottom = verticalPadding)) {
-            if (item.image != null) {
-                AsyncImage(item.image, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
-                Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open)
+                .semantics { if (item.unread) stateDescription = "Есть новые сообщения" }
+                .padding(start = 16.dp, end = if (actions == null) 16.dp else 4.dp,
+                    top = verticalPadding, bottom = verticalPadding)) {
+                if (item.image != null) {
+                    AsyncImage(item.image, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
+                    Spacer(Modifier.height(10.dp))
+                }
+                val eyebrow = listOf(item.category, item.metadata).filter { it.isNotBlank() }.joinToString(" · ")
+                if (eyebrow.isNotBlank()) Text(eyebrow, color = if (item.unread) foreground else colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium)
+                Text(
+                    item.title,
+                    color = foreground,
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    fontWeight = if (item.unread) FontWeight.Bold else FontWeight.SemiBold,
+                )
+                if (item.summary.isNotBlank()) Text(item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
+                    color = foreground, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
-            val eyebrow = listOf(item.category, item.metadata).filter { it.isNotBlank() }.joinToString(" · ")
-            if (eyebrow.isNotBlank()) Text(eyebrow, color = if (item.unread) foreground else colors.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium)
-            Text(
-                item.title,
-                color = foreground,
-                style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                fontWeight = if (item.unread) FontWeight.Bold else FontWeight.SemiBold,
-            )
-            if (item.summary.isNotBlank()) Text(item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
-                color = foreground, style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+            if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
         }
-        if (actions != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 2.dp)) { actions() }
     }
     HorizontalDivider(Modifier.padding(start = 16.dp, end = 12.dp), color = colors.outlineVariant)
 }
@@ -461,13 +483,35 @@ internal fun Failure(failure: LoadFailure, cached: Boolean, retry: () -> Unit, b
         FailureReason.Unexpected -> "Получена неожиданная страница"
         FailureReason.Storage -> "Не удалось сохранить страницу в кеш"
     }
+    if (cached) {
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+                .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Text("Показана сохранённая страница", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = retry) { Icon(painterResource(R.drawable.ic_refresh), "Повторить") }
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                TopicOverflow(false, menu, { menu = it }, description = "Действия со страницей") {
+                    MenuAction("В браузере", { menu = false }, browser)
+                }
+            }
+        }
+        return
+    }
     val detail = listOfNotNull(
         failure.httpCode?.let { "HTTP $it" },
         failure.millis.takeIf { it > 0 }?.let { "$it мс" },
-        if (cached) "Показана сохранённая страница" else null,
+
     ).joinToString(" · ")
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+            .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (detail.isNotBlank()) Text(detail, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -501,11 +545,12 @@ internal fun Reader(page: Page.Reader, key: PageKey, onLink: (String) -> Unit, m
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline'; form-action 'none'">
         <style>
-        body { margin: 0 auto; padding: 16px 20px 30px; max-width: 70ch; font: 1rem/1.6 sans-serif;
+        :root { color-scheme: ${if (colors.background.luminance() < 0.3f) "dark" else "light"} }
+        body { margin: 0 auto; padding: 8px 16px 24px; max-width: 70ch; font: 1rem/1.55 sans-serif;
           background: ${background.css()}; color: ${text.css()}; overflow-wrap: anywhere }
-        h1 { font-size: 1.65rem; line-height: 1.18 } a { color: ${link.css()} }
+        h1 { font-size: 1.4rem; line-height: 1.23; margin: 4px 0 14px } a { color: ${link.css()} }
         img, table { max-width: 100% } img { height: auto } pre { white-space: pre-wrap }
-        section { margin: 12px 0; padding: 12px 0; border-top: 1px solid ${link.css()} }
+        section { margin: 8px 0; padding: 8px 0; border-top: 1px solid ${colors.outlineVariant.toArgb().css()} }
         header { font-weight: bold; opacity: .9 } details { margin: 8px 0; padding: 8px; border: 1px solid; border-radius: 6px }
         summary { cursor: pointer } blockquote { margin-left: 0; border-left: 3px solid ${link.css()}; padding-left: 12px }
         $qmsStyle

@@ -18,6 +18,7 @@ import io.github.shurshick.fourpdaplus.data.siteConnection
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.NotesBackup
 import io.github.shurshick.fourpdaplus.data.PublicDatabase
+import io.github.shurshick.fourpdaplus.data.RemoteNotes
 
 internal val Context.preferences by preferencesDataStore("settings")
 
@@ -37,6 +38,7 @@ class FourPdaApp : Application() {
     internal val favoriteCache by lazy { database.favorites() }
     internal val notes by lazy { database.notes() }
     internal val notesBackup by lazy { NotesBackup(this) }
+    internal val remoteNotes by lazy { RemoteNotes(this, database) }
     internal val pages by lazy { PageRepository(database.pages(), http, history = history) }
     internal fun forumPages(account: ForumAccount) = PageRepository(
         database.pages(), SiteHttp(pageClient(account.http)), persist = false, history = history, owner = account.id,

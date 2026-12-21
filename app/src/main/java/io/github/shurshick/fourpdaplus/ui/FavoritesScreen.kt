@@ -293,7 +293,7 @@ internal fun FavoritesScreen(
 }
 
 @Composable
-private fun MenuAction(label: String, close: () -> Unit, action: () -> Unit) {
+internal fun MenuAction(label: String, close: () -> Unit, action: () -> Unit) {
     DropdownMenuItem(text = { Text(label) }, onClick = { close(); action() })
 }
 

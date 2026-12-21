@@ -28,6 +28,8 @@ sealed interface Page {
         val qmsRecipient: String? = null,
     ) : Page
 
+    data class Profile(val value: ForumProfile) : Page
+
     data class QmsChat(val reader: Reader, val messages: List<QmsMessage>, val canReply: Boolean) : Page
 
     data class Reputation(
@@ -61,7 +63,7 @@ internal class FourPdaParser : PageParser {
             PageKind.Article -> article(doc)
             PageKind.Forum -> topics(doc)
             PageKind.Topic -> topic(doc, key)
-            PageKind.Profile -> profile(doc)
+            PageKind.Profile -> parseProfile(doc)
             PageKind.Rules -> rules(doc)
             PageKind.Writers -> writers(doc)
             PageKind.Mentions -> parseMentions(doc)
@@ -207,18 +209,6 @@ internal class FourPdaParser : PageParser {
                 Entry(profile, reader.text())
             }.distinctBy(Entry::key),
         )
-    }
-
-    private fun profile(doc: Document): Page.Reader? {
-        val title = doc.selectFirst(".user-box h1, h1.profile-name")?.text()?.takeIf(String::isNotBlank) ?: return null
-        val box = doc.selectFirst(".user-box") ?: return null
-        val card = (box.closest("ul") ?: box).clone()
-        card.select("h1, script, style, form, button, iframe").remove()
-        for (link in card.select("a[href]")) {
-            val url = Site.link(doc.location(), link.attr("href"))
-            if (url?.encodedPath == forumHome.encodedPath && Site.destination(url) == null) link.unwrap()
-        }
-        return Page.Reader(title, clean(card.html(), doc.location()))
     }
 
     private fun rules(doc: Document): Page.Reader? {

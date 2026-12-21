@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -23,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -48,6 +54,8 @@ import io.github.shurshick.fourpdaplus.data.NotesBackup
 import io.github.shurshick.fourpdaplus.data.NotesDao
 import io.github.shurshick.fourpdaplus.data.NotesFileException
 import io.github.shurshick.fourpdaplus.data.NotesFileProblem
+import io.github.shurshick.fourpdaplus.data.NotesServerException
+import io.github.shurshick.fourpdaplus.data.RemoteNotes
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.missingNotes
@@ -76,11 +84,15 @@ internal data class NotesOperations(
 internal class NotesModel(
     private val notes: NotesDao,
     private val backup: NotesBackup,
+    private val remote: RemoteNotes,
     val topic: String?,
     val topicTitle: String,
 ) : ViewModel() {
     val query = MutableStateFlow("")
     val operations = MutableStateFlow(NotesOperations())
+    val serverHost = MutableStateFlow<String?>(null)
+
+    init { viewModelScope.launch { serverHost.value = remote.host() } }
     val visible = notes.observe(topic).combine(query) { rows, term ->
         val search = term.trim()
         if (search.isEmpty()) rows else rows.filter {
@@ -88,6 +100,33 @@ internal class NotesModel(
                 it.topic.contains(search, true) || it.user.contains(search, true)
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun connectServer(url: String) = runOperation("Не удалось подключиться к серверу заметок") {
+        serverHost.value = remote.connect(url)
+        NotesOperations(message = "Сервер подключён. Запусти синхронизацию из меню заметок")
+    }
+
+    fun disconnectServer() = runOperation("Не удалось отключить сервер заметок") {
+        remote.disconnect()
+        serverHost.value = null
+        NotesOperations(message = "Сервер отключён. Заметки сохранены на устройстве")
+    }
+
+    fun sync() = runOperation("Не удалось завершить синхронизацию. Повтори после проверки сети") {
+        val result = remote.sync()
+        val report = "Получено — ${result.downloaded}, отправлено — ${result.uploaded}, удалено на сервере — ${result.deleted}."
+        when {
+            result.pending -> NotesOperations(
+                message = "$report Сервер не подтвердил запись. Следующая синхронизация проверит её без повторной отправки.",
+                error = true,
+            )
+            result.conflicts > 0 -> NotesOperations(
+                message = "$report Конфликтов — ${result.conflicts}. Обе версии сохранены.",
+                error = true,
+            )
+            else -> NotesOperations(message = report)
+        }
+    }
 
     fun previewImport(uri: Uri) = runOperation("Не удалось открыть резервную копию") {
         val entries = backup.read(uri)
@@ -126,6 +165,8 @@ internal class NotesModel(
                     NotesFileProblem.Invalid -> "Выбери копию заметок ForPDA в формате SQLite"
                     NotesFileProblem.TooLarge -> "Копия превышает 16 МБ или 10 000 заметок"
                 }, error = true)
+            } catch (error: NotesServerException) {
+                NotesOperations(message = error.message ?: failure, error = true)
             } catch (_: IOException) {
                 NotesOperations(message = failure, error = true)
             } catch (_: SQLiteException) {
@@ -147,6 +188,8 @@ internal fun NotesScreen(
     val rows by model.visible.collectAsStateWithLifecycle()
     val query by model.query.collectAsStateWithLifecycle()
     val operations by model.operations.collectAsStateWithLifecycle()
+    val host by model.serverHost.collectAsStateWithLifecycle()
+    var serverSettings by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<LocalNote?>(null) }
     var delete by remember { mutableStateOf<LocalNote?>(null) }
     var actions by rememberSaveable { mutableStateOf(false) }
@@ -164,9 +207,18 @@ internal fun NotesScreen(
                     enabled = !operations.busy) { Text("Добавить заметку") }
                 if (model.topic == null) Box {
                     IconButton(onClick = { actions = true }, enabled = !operations.busy) {
-                        Icon(painterResource(R.drawable.ic_more_vert), "Резервная копия заметок")
+                        Icon(painterResource(R.drawable.ic_more_vert), "Действия с заметками")
                     }
                     DropdownMenu(actions, onDismissRequest = { actions = false }) {
+                        if (host != null) DropdownMenuItem(text = { Text("Синхронизировать") }, onClick = {
+                            actions = false
+                            model.sync()
+                        })
+                        DropdownMenuItem(text = { Text("Сервер заметок") }, onClick = {
+                            actions = false
+                            serverSettings = true
+                        })
+                        HorizontalDivider()
                         DropdownMenuItem(text = { Text("Импортировать SQLite") }, onClick = {
                             actions = false
                             pickBackup.launch(arrayOf("*/*"))
@@ -203,13 +255,26 @@ internal fun NotesScreen(
         }
     }
 
+    if (serverSettings) NotesServerDialog(host, close = { serverSettings = false }, connect = {
+        serverSettings = false
+        model.connectServer(it)
+    }, disconnect = {
+        serverSettings = false
+        model.disconnectServer()
+    })
+
     edit?.let { selected ->
         NoteEditorDialog(selected, dao, onClose = { edit = null })
     }
     delete?.let { note ->
         AlertDialog(
             onDismissRequest = { delete = null }, title = { Text("Удалить заметку?") },
-            text = { Text(note.label, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(note.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (host != null) Text("Если заметка уже была отправлена, она также удалится с сервера при синхронизации.")
+                }
+            },
             confirmButton = { TextButton(onClick = { delete = null; model.delete(note) }) { Text("Удалить") } },
             dismissButton = { TextButton(onClick = { delete = null }) { Text("Отмена") } },
         )
@@ -230,6 +295,42 @@ internal fun NotesScreen(
             dismissButton = { TextButton(onClick = model::closePreview) { Text("Закрыть") } },
         )
     }
+}
+
+@Composable
+private fun NotesServerDialog(
+    host: String?,
+    close: () -> Unit,
+    connect: (String) -> Unit,
+    disconnect: () -> Unit,
+) {
+    val url = remember { TextFieldState() }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Сервер заметок") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (host != null) Text("Подключён $host")
+                Text("Вставь HTTPS-ссылку на notes.php с параметром password из настроек ForPDA.")
+                Text("Синхронизация отправит на сервер локальные заметки и их изменения.")
+                OutlinedSecureTextField(
+                    url, Modifier.fillMaxWidth(),
+                    label = { Text("Адрес сервера") },
+                    textObfuscationMode = TextObfuscationMode.Hidden,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { connect(url.text.toString()) }, enabled = url.text.isNotBlank()) {
+                Text(if (host == null) "Подключить" else "Заменить")
+            }
+        },
+        dismissButton = {
+            if (host != null) TextButton(onClick = disconnect) { Text("Отключить") }
+            TextButton(onClick = close) { Text("Закрыть") }
+        },
+    )
 }
 
 @Composable

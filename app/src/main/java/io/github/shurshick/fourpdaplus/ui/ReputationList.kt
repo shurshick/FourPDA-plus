@@ -11,13 +11,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import io.github.shurshick.fourpdaplus.R
 import coil3.compose.AsyncImage
 import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
@@ -44,7 +48,9 @@ internal fun ReputationList(
                 FilterChip(outgoing, { if (!outgoing) open(reputationPage(member, outgoing = true, oldest = oldest)) }, { Text("Выдана") })
                 FilterChip(oldest, { open(reputationPage(member, outgoing, !oldest)) },
                     { Text(if (oldest) "Сначала старые" else "Сначала новые") })
-                TextButton(onClick = refresh, enabled = !loading) { Text("Обновить") }
+                IconButton(onClick = refresh, enabled = !loading) {
+                    Icon(painterResource(R.drawable.ic_refresh), "Обновить репутацию")
+                }
             }
         }
         if (page.items.isEmpty()) item { Text("Записей нет", Modifier.padding(20.dp)) }

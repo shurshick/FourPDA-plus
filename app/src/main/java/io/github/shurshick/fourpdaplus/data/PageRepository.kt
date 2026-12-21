@@ -35,9 +35,12 @@ internal interface PageCache {
 }
 
 @Database(
-    entities = [CachedPage::class, TopicVisit::class, PostDraft::class, FavoriteSnapshot::class, LocalNote::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 2, to = 3)],
+    entities = [
+        CachedPage::class, TopicVisit::class, PostDraft::class, FavoriteSnapshot::class, LocalNote::class,
+        NoteLink::class, NoteInsert::class,
+    ],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 internal abstract class PublicDatabase : RoomDatabase() {
     abstract fun pages(): PageCache
@@ -45,6 +48,7 @@ internal abstract class PublicDatabase : RoomDatabase() {
     abstract fun drafts(): PostDrafts
     abstract fun favorites(): FavoritesCache
     abstract fun notes(): NotesDao
+    abstract fun noteSync(): NotesSyncDao
 }
 
 internal val historyMigration = object : Migration(1, 2) {

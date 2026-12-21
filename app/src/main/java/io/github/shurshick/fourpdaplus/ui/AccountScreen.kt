@@ -133,10 +133,10 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
     var digits by remember(state.bitmap) { mutableStateOf("") }
     var rememberSession by remember { mutableStateOf(true) }
     LazyColumn(modifier = Modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { Title("Аккаунт 4PDA") }
+
         if (state.loading) item {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Обращаемся к 4PDA…", Modifier.padding(20.dp))
+
         }
         state.error?.let { error ->
             item {
@@ -145,7 +145,7 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
         }
         val active = account
         if (active != null) item {
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(active.name, style = MaterialTheme.typography.titleLarge)
                 Text(if (active.persisted) "Сессия сохранена на устройстве" else "Вход действует до закрытия процесса приложения")
                 TextButton(onClick = { openProfile(active.id) }) { Text("Мой профиль") }
@@ -157,7 +157,7 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
                 Button(onClick = model::refresh) { Text("Загрузить капчу") }
             }
         } else if (state.bitmap != null) item {
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(login, { login = it.take(255) }, Modifier.fillMaxWidth(),
                     label = { Text("Логин") }, singleLine = true)
                 OutlinedSecureTextField(
@@ -187,7 +187,7 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
                     }
                 }
                 Button(
-                    enabled = login.isNotBlank() && password.text.isNotEmpty() && digits.isNotEmpty(),
+                    enabled = !state.loading && login.isNotBlank() && password.text.isNotEmpty() && digits.isNotEmpty(),
                     onClick = {
                         model.signIn(login, password.text.toString(), digits, state.canRemember && rememberSession)
                         password.clearText()

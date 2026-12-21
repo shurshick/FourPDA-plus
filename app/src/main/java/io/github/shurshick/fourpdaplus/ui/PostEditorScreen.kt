@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -225,9 +228,17 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, posted: (Pag
                     if (form.titleField != null) OutlinedTextField(state.title, model::title, Modifier.fillMaxWidth(),
                         enabled = !state.sending, label = { Text("Название темы") }, singleLine = true)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("b" to "Жирный", "i" to "Курсив", "u" to "Подчеркнуть", "quote" to "Цитата",
-                            "spoiler" to "Спойлер", "code" to "Код", "url" to "Ссылка", "img" to "Картинка").forEach { (tag, label) ->
-                            TextButton(enabled = !state.sending, onClick = { model.format(tag) }) { Text(label) }
+                        TextButton(enabled = !state.sending, onClick = { model.format("b") }) { Text("Жирный") }
+                        TextButton(enabled = !state.sending, onClick = { model.format("i") }) { Text("Курсив") }
+                        var formatting by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(enabled = !state.sending, onClick = { formatting = true }) { Text("BBCode") }
+                            DropdownMenu(formatting, onDismissRequest = { formatting = false }) {
+                                listOf("u" to "Подчеркнуть", "quote" to "Цитата", "spoiler" to "Спойлер",
+                                    "code" to "Код", "url" to "Ссылка", "img" to "Картинка").forEach { (tag, label) ->
+                                    DropdownMenuItem(text = { Text(label) }, onClick = { formatting = false; model.format(tag) })
+                                }
+                            }
                         }
                     }
                     OutlinedTextField(state.text, model::text, Modifier.fillMaxWidth().heightIn(min = 160.dp),
