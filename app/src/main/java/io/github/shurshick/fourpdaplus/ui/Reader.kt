@@ -134,6 +134,11 @@ internal fun Reader(
                             override fun onComplete(requestId: Long) {
                                 if (view.tag !== document) return
                                 view.setOnScrollChangeListener { _, _, y, _, _ -> scroll = y }
+                                // Android WebView can report zero for viewport units inside a Compose-weighted view.
+                                if (chat) view.evaluateJavascript(
+                                    "window.onresize = () => { document.body.style.minHeight = window.innerHeight + 'px'; }; window.onresize();",
+                                    null,
+                                )
                                 when {
                                     bottom -> view.evaluateJavascript("window.scrollTo(0, document.body.scrollHeight)", null)
                                     offset >= 0 -> view.scrollTo(0, offset)
