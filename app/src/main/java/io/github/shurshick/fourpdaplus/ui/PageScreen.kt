@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
@@ -48,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -86,6 +91,7 @@ import io.github.shurshick.fourpdaplus.data.qmsThreadUrl
 import io.github.shurshick.fourpdaplus.data.canExportReader
 import kotlinx.coroutines.flow.drop
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PageScreen(
     viewModel: PageViewModel,
@@ -183,14 +189,9 @@ internal fun PageScreen(
                 if (topic != null) IconButton(onClick = { openAttachments(topic) }) {
                     Icon(painterResource(R.drawable.ic_attachment), "Вложения")
                 }
-                if (chatRoute) IconButton(
-                    onClick = viewModel::refresh, enabled = !state.loading && !state.qmsSending,
-                    modifier = Modifier.semantics { contentDescription = "Обновить диалог" },
-                ) { Icon(painterResource(R.drawable.ic_refresh), null) }
                 Box {
                     TopicOverflow(false, topicMenu, { topicMenu = it }, description = if (chatRoute) "Меню диалога" else "Меню темы") {
                         if (topic != null) {
-                            MenuAction("Обновить", { topicMenu = false }, viewModel::refresh)
                             if (page != null) {
                                 MenuAction("Избранное", { topicMenu = false }) { favorite(topic) }
                                 MenuAction("Добавить заметку", { topicMenu = false }) { addNote(topicNote(topic, page.title)) }
@@ -229,158 +230,168 @@ internal fun PageScreen(
             }
         }
         if (showFind) ReaderFindBar(query, { reader?.findNext(it) }, ::closeFind)
-        if (state.loading || state.savingPage) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.loading && state.value == null || state.savingPage) LinearProgressIndicator(Modifier.fillMaxWidth())
         val failure = state.failure
         if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
-        when (val content = state.value) {
-            is Page.Listing -> LazyColumn {
-                item {
-                    val headingInToolbar = key.kind == PageKind.Mentions ||
-                        key.kind == PageKind.Qms && url?.queryParameter("mid") == null
-                    if (!headingInToolbar && key != Site.allNews && content.title.isNotBlank()) Title(content.title)
-                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(onClick = viewModel::refresh, enabled = !state.loading) {
-                            Icon(painterResource(R.drawable.ic_refresh), "Обновить")
-                        }
-                        if (key.kind == PageKind.Qms) url?.queryParameter("mid")?.let { member ->
-                            TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
-                            if (content.qmsRecipient != null) TextButton(onClick = { newQms = true }) { Text("Новый диалог") }
-                        }
-                        if (forumId != null) {
-                            IconButton(onClick = { filters = true }) {
-                                Icon(painterResource(R.drawable.ic_filter), "Фильтры")
+        val body: @Composable ColumnScope.() -> Unit = {
+            when (val content = state.value) {
+                is Page.Listing -> LazyColumn(Modifier.fillMaxSize()) {
+                    if (key.kind != PageKind.Mentions) item {
+                        val headingInToolbar = key.kind == PageKind.Mentions ||
+                            key.kind == PageKind.Qms && url?.queryParameter("mid") == null
+                        if (!headingInToolbar && key != Site.allNews && content.title.isNotBlank()) Title(content.title)
+                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (key.kind == PageKind.Qms) url?.queryParameter("mid")?.let { member ->
+                                TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
+                                if (content.qmsRecipient != null) TextButton(onClick = { newQms = true }) { Text("Новый диалог") }
                             }
-                            IconButton(onClick = { search(forumId, null) }) {
-                                Icon(painterResource(R.drawable.ic_search), "Поиск по разделу")
-                            }
-                            if (markRead != null || forumId.toLongOrNull() != null) Box {
-                                TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Действия с разделом") {
-                                    if (forumId.toLongOrNull() != null) MenuAction("Новая тема", { topicMenu = false }) {
-                                        compose(ComposerTarget(PostMode.NewTopic, forumId, null, null))
+                            if (forumId != null) {
+                                IconButton(onClick = { filters = true }) {
+                                    Icon(painterResource(R.drawable.ic_filter), "Фильтры")
+                                }
+                                IconButton(onClick = { search(forumId, null) }) {
+                                    Icon(painterResource(R.drawable.ic_search), "Поиск по разделу")
+                                }
+                                if (markRead != null || forumId.toLongOrNull() != null) Box {
+                                    TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Действия с разделом") {
+                                        if (forumId.toLongOrNull() != null) MenuAction("Новая тема", { topicMenu = false }) {
+                                            compose(ComposerTarget(PostMode.NewTopic, forumId, null, null))
+                                        }
+                                        if (markRead != null) MenuAction("Отметить прочитанным", { topicMenu = false }) { confirmRead = true }
                                     }
-                                    if (markRead != null) MenuAction("Отметить прочитанным", { topicMenu = false }) { confirmRead = true }
                                 }
                             }
                         }
                     }
-                }
-                if (content.entries.isEmpty()) content.emptyMessage?.let { message ->
-                    item { Text(message, Modifier.padding(20.dp)) }
-                }
-                val unreadFirst = url?.queryParameter("fp_unread") == "1"
-                val entries = if (unreadFirst) content.entries.sortedByDescending { it.unread } else content.entries
-                items(entries, key = { it.key.url }) { entry ->
-                    if (entry.key.kind != PageKind.Topic || key.kind == PageKind.Mentions) EntryRow(entry) { navigate(entry.key) }
-                    else {
-                        var menu by remember { mutableStateOf(false) }
-                        EntryRow(entry, actions = {
-                            TopicOverflow(entry.unread, menu, { menu = it }) {
-                                DropdownMenuItem(text = { Text("Первое сообщение") }, onClick = { menu = false; navigate(entry.key) })
-                                entry.firstUnread?.let {
-                                    DropdownMenuItem(text = { Text("Новое сообщение") }, onClick = { menu = false; navigate(it) })
+                    if (content.entries.isEmpty()) content.emptyMessage?.let { message ->
+                        item { Text(message, Modifier.padding(20.dp)) }
+                    }
+                    val unreadFirst = url?.queryParameter("fp_unread") == "1"
+                    val entries = if (unreadFirst) content.entries.sortedByDescending { it.unread } else content.entries
+                    items(entries, key = { it.key.url }) { entry ->
+                        if (entry.key.kind != PageKind.Topic || key.kind == PageKind.Mentions) EntryRow(entry) { navigate(entry.key) }
+                        else {
+                            var menu by remember { mutableStateOf(false) }
+                            EntryRow(entry, actions = {
+                                TopicOverflow(entry.unread, menu, { menu = it }) {
+                                    DropdownMenuItem(text = { Text("Первое сообщение") }, onClick = { menu = false; navigate(entry.key) })
+                                    entry.firstUnread?.let {
+                                        DropdownMenuItem(text = { Text("Новое сообщение") }, onClick = { menu = false; navigate(it) })
+                                    }
+                                    entry.lastPost?.let {
+                                        DropdownMenuItem(text = { Text("Последнее сообщение") }, onClick = { menu = false; navigate(it) })
+                                    }
+                                    DropdownMenuItem(text = { Text("Продолжить чтение") }, onClick = { menu = false; resume(entry.key) })
+                                    DropdownMenuItem(text = { Text("Поделиться ссылкой") }, onClick = { menu = false; share(entry.key) })
+                                    topicId(entry.key.url)?.let { topic ->
+                                        DropdownMenuItem(text = { Text("Избранное") }, onClick = { menu = false; favorite(topic) })
+                                        DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { menu = false; notes(topic, entry.title) })
+                                        DropdownMenuItem(text = { Text("Вложения") }, onClick = { menu = false; openAttachments(topic) })
+                                    }
                                 }
-                                entry.lastPost?.let {
-                                    DropdownMenuItem(text = { Text("Последнее сообщение") }, onClick = { menu = false; navigate(it) })
-                                }
-                                DropdownMenuItem(text = { Text("Продолжить чтение") }, onClick = { menu = false; resume(entry.key) })
-                                DropdownMenuItem(text = { Text("Поделиться ссылкой") }, onClick = { menu = false; share(entry.key) })
-                                topicId(entry.key.url)?.let { topic ->
-                                    DropdownMenuItem(text = { Text("Избранное") }, onClick = { menu = false; favorite(topic) })
-                                    DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { menu = false; notes(topic, entry.title) })
-                                    DropdownMenuItem(text = { Text("Вложения") }, onClick = { menu = false; openAttachments(topic) })
-                                }
-                            }
-                        }) { navigate(entry.firstUnread ?: entry.key) }
+                            }) { navigate(entry.firstUnread ?: entry.key) }
+                        }
+                    }
+                    content.pager?.let { pager -> item { PageNavigation(pager, navigate) } }
+                    if (content.pager == null) content.next?.let { next ->
+                        item {
+                            TextButton(onClick = { navigate(next) }, Modifier.padding(12.dp)) { Text("Следующая страница") }
+                        }
                     }
                 }
-                content.pager?.let { pager -> item { PageNavigation(pager, navigate) } }
-                if (content.pager == null) content.next?.let { next ->
-                    item {
-                        TextButton(onClick = { navigate(next) }, Modifier.padding(12.dp)) { Text("Следующая страница") }
-                    }
-                }
-            }
-            is Page.Profile -> if (profileId != null) ProfileScreen(
-                content.value, state.loading, viewModel::refresh,
-                onQms = { navigate(qmsPage(profileId)) },
-                onReputation = { navigate(reputationPage(profileId)) },
-                onPosts = { searchAuthor(content.value.name, true) },
-                onTopics = { searchAuthor(content.value.name, false) },
-                onLink = { link ->
-                    val destination = Site.link(key.url, link)?.let(Site::destination)
-                    if (destination == null) openExternal(link) else navigate(destination)
-                },
-                browser = browser, share = { share(key) },
-            )
-            is Page.Reputation -> ReputationList(content, key, navigate, viewModel::refresh, state.loading)
-            is Page.QmsChat -> {
-                Reader(
-                    content.reader, key, { href ->
-                        val target = Site.link(key.url, href)?.let(Site::destination)
-                        if (target == null) openExternal(href) else navigate(target)
-                    }, Modifier.weight(1f).fillMaxWidth(), showTitle = false, followLatest = state.qmsSent,
-                    onReady = onReaderReady,
-                )
-                if (content.canReply) {
-                    QmsComposer(viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError, viewModel::sendQms)
-                }
-            }
-            is Page.Reader -> {
-                if (topic == null) Box {
-                    TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
-                        MenuAction("Обновить", { topicMenu = false }, viewModel::refresh)
-                        MenuAction("Найти на странице", { topicMenu = false }) {
-                            if (showFind) closeFind() else showFind = true
-                        }
-                        if (key.kind.canExportReader) ExportPageItem(state.savingPage) {
-                            topicMenu = false
-                            savePage(content)
-                        }
-                        MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
-                        MenuAction("В браузере", { topicMenu = false }, browser)
-                    }
-                }
-                Reader(
-                    content, key,
-                    { link ->
-                        val post = Site.link(key.url, link)?.takeIf { it.queryParameter("showtopic") == topic }
-                            ?.queryParameter(POST_MENU_PARAMETER)?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
-                        if (topic != null && post != null) {
-                            postMenu = post
-                        } else {
-                            val file = attachmentLink(key.url, link, "")
-                            val destination = Site.link(key.url, link)?.let(Site::destination)
-                            when {
-                                file != null -> openFile(file)
-                                destination != null -> navigate(destination)
-                                else -> openExternal(link)
-                            }
-                        }
+                is Page.Profile -> if (profileId != null) ProfileScreen(
+                    content.value,
+                    onQms = { navigate(qmsPage(profileId)) },
+                    onReputation = { navigate(reputationPage(profileId)) },
+                    onPosts = { searchAuthor(content.value.name, true) },
+                    onTopics = { searchAuthor(content.value.name, false) },
+                    onLink = { link ->
+                        val destination = Site.link(key.url, link)?.let(Site::destination)
+                        if (destination == null) openExternal(link) else navigate(destination)
                     },
-                    Modifier.weight(1f).fillMaxWidth(),
-                    showTitle = topic == null,
-                    topicUrl = state.resolvedUrl.takeIf { topic != null },
-                    onVisiblePost = viewModel::rememberPost,
-                    onReady = onReaderReady,
+                    browser = browser, share = { share(key) },
                 )
-                if (content.pager != null) PageNavigation(content.pager, navigate)
-                else if (content.previous != null || content.next != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = { content.previous?.let(navigate) }, enabled = content.previous != null) {
-                            Text("Назад")
+                is Page.Reputation -> ReputationList(content, key, navigate)
+                is Page.QmsChat -> {
+                    Reader(
+                        content.reader, key, { href ->
+                            val target = Site.link(key.url, href)?.let(Site::destination)
+                            if (target == null) openExternal(href) else navigate(target)
+                        }, Modifier.weight(1f).fillMaxWidth(), showTitle = false, followLatest = state.qmsSent,
+                        refreshing = state.loading, onRefresh = if (state.qmsSending) null else viewModel::refresh,
+                        onReady = onReaderReady,
+                    )
+                    if (content.canReply) {
+                        QmsComposer(viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError, viewModel::sendQms)
+                    }
+                }
+                is Page.Reader -> {
+                    if (topic == null) Box {
+                        TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
+                            MenuAction("Найти на странице", { topicMenu = false }) {
+                                if (showFind) closeFind() else showFind = true
+                            }
+                            if (key.kind.canExportReader) ExportPageItem(state.savingPage) {
+                                topicMenu = false
+                                savePage(content)
+                            }
+                            MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
+                            MenuAction("В браузере", { topicMenu = false }, browser)
                         }
-                        content.pageNumber?.let { Text(it) }
-                        TextButton(onClick = { content.next?.let(navigate) }, enabled = content.next != null) {
-                            Text("Дальше")
+                    }
+                    Reader(
+                        content, key,
+                        { link ->
+                            val post = Site.link(key.url, link)?.takeIf { it.queryParameter("showtopic") == topic }
+                                ?.queryParameter(POST_MENU_PARAMETER)?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
+                            if (topic != null && post != null) {
+                                postMenu = post
+                            } else {
+                                val file = attachmentLink(key.url, link, "")
+                                val destination = Site.link(key.url, link)?.let(Site::destination)
+                                when {
+                                    file != null -> openFile(file)
+                                    destination != null -> navigate(destination)
+                                    else -> openExternal(link)
+                                }
+                            }
+                        },
+                        Modifier.weight(1f).fillMaxWidth(),
+                        showTitle = topic == null,
+                        topicUrl = state.resolvedUrl.takeIf { topic != null },
+                        onVisiblePost = viewModel::rememberPost,
+                        refreshing = state.loading, onRefresh = viewModel::refresh,
+                        onReady = onReaderReady,
+                    )
+                    if (content.pager != null) PageNavigation(content.pager, navigate)
+                    else if (content.previous != null || content.next != null) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(onClick = { content.previous?.let(navigate) }, enabled = content.previous != null) {
+                                Text("Назад")
+                            }
+                            content.pageNumber?.let { Text(it) }
+                            TextButton(onClick = { content.next?.let(navigate) }, enabled = content.next != null) {
+                                Text("Дальше")
+                            }
                         }
                     }
                 }
+                null -> Unit
             }
-            null -> Unit
+        }
+        if (page != null || chat != null) {
+            Column(Modifier.weight(1f), content = body)
+        } else {
+            PullToRefreshBox(
+                isRefreshing = state.loading && state.value != null, onRefresh = viewModel::refresh,
+                modifier = Modifier.weight(1f).fillMaxWidth().semantics {
+                    customActions = listOf(CustomAccessibilityAction("Обновить") { viewModel.refresh(); true })
+                },
+            ) { Column(Modifier.fillMaxSize(), content = body) }
         }
     }
     val post = postMenu
@@ -397,6 +408,22 @@ internal fun PageScreen(
                     }
                     MenuAction("Заметка", close) { addNote(topicNote(topic, page.title, post)) }
                     MenuAction("Ссылка на сообщение", close) { topicNote(topic, page.title, post).postPage()?.let(share) }
+                    if (post in page.signaturePosts) MenuAction("Подпись автора", close) {
+                        reader?.evaluateJavascript(
+                            """
+                            (() => {
+                                const footer = document.getElementById('entry$post')?.querySelector(':scope > footer.post-signature');
+                                if (!footer) return;
+                                const detail = footer.querySelector('details');
+                                detail.ontoggle = () => { if (!detail.open) footer.classList.remove('show-signature'); };
+                                footer.classList.add('show-signature');
+                                detail.open = true;
+                                footer.scrollIntoView({block: 'nearest'});
+                            })()
+                            """.trimIndent(),
+                            null,
+                        )
+                    }
                     if (parent != null && post in page.editablePosts) MenuAction("Редактировать", close) {
                         compose(ComposerTarget(PostMode.Edit, parent, topic, post))
                     }

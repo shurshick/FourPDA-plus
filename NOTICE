@@ -6,5 +6,8 @@ from the Apache-2.0 ForPDA project by Artem Slinkin (slartus), via shurshick's
 modernization branch at 2b3e18130485b084391cfcb5fe62a00140799ed7.
 https://github.com/shurshick/4pdaClient-plus/blob/2b3e18130485b084391cfcb5fe62a00140799ed7/forum_struct.json
 
-4PDA is the source of the forum names and descriptions in that resource.
+The category_*.xml icons in app/src/main/res/drawable are from the same
+Apache-2.0 ForPDA fork, under forum/forum-impl/src/main/res/drawable.
+
+4PDA is the source of the forum names, descriptions and referenced CDN images.
 FourPDA+ is an unofficial client.

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,9 +16,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -32,6 +35,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -174,6 +180,7 @@ internal class FavoritesModel(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FavoritesScreen(
     model: FavoritesModel?,
@@ -184,6 +191,7 @@ internal fun FavoritesScreen(
     resume: (PageKey) -> Unit,
     share: (PageKey) -> Unit,
     openNotes: (String, String) -> Unit,
+    openFavorite: (Favorite) -> Unit,
 ) {
     if (model == null) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -200,67 +208,70 @@ internal fun FavoritesScreen(
     var subscribe by remember { mutableStateOf<Favorite?>(null) }
     var remove by remember { mutableStateOf<Favorite?>(null) }
     val busy = state.loading || state.updating
-    Column {
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Column(Modifier.fillMaxSize()) {
         state.failure?.let { error ->
             Failure(error, state.cached, { model.refresh() }) { openExternal(favoritesUrl.toString()) }
         }
-        LazyColumn {
-            item {
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
-                    FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые") })
-                    IconButton(enabled = !busy, onClick = { showOptions = true }) {
-                        Icon(painterResource(R.drawable.ic_filter), "Фильтры")
-                    }
-                    IconButton(enabled = !busy, onClick = { model.refresh() }) {
-                        Icon(painterResource(R.drawable.ic_refresh), "Обновить")
-                    }
-                }
-            }
-            val filtered = state.items.filter { (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
-            val ordered = if (state.options.unreadFirst) filtered.sortedByDescending { it.entry.unread } else filtered
-            if (state.loaded && ordered.isEmpty() && !state.loading) {
+        PullToRefreshBox(
+            isRefreshing = busy, onRefresh = { model.refresh() },
+            modifier = Modifier.fillMaxSize().semantics {
+                customActions = listOf(CustomAccessibilityAction("Обновить") { model.refresh(); true })
+            },
+        ) {
+            LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    Text(
-                        if (state.items.isEmpty()) "Тем в избранном нет" else "Нет тем с выбранными фильтрами",
-                        Modifier.padding(20.dp),
-                    )
-                }
-            }
-            items(ordered, key = Favorite::id) { item ->
-                var menu by remember { mutableStateOf(false) }
-                val summary = if (item.pinned) listOf("Закреплено", item.entry.summary)
-                    .filter(String::isNotBlank).joinToString(" · ") else item.entry.summary
-                EntryRow(item.entry.copy(summary = summary), actions = {
-                    TopicOverflow(item.entry.unread, menu, { menu = it }, enabled = !busy) {
-                        if (item.entry.key.kind == PageKind.Topic) {
-                            MenuAction("Первое сообщение", { menu = false }) { open(item.entry.key) }
-                            MenuAction("Продолжить чтение", { menu = false }) { resume(item.entry.key) }
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
+                        FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые") })
+                        IconButton(enabled = !busy, onClick = { showOptions = true }) {
+                            Icon(painterResource(R.drawable.ic_filter), "Фильтры")
                         }
-                        MenuAction("Поделиться ссылкой", { menu = false }) { share(item.entry.key) }
-                        item.firstUnread?.let { target -> MenuAction("Новое сообщение", { menu = false }) { open(target) } }
-                        item.last?.let { target -> MenuAction("Последнее сообщение", { menu = false }) { open(target) } }
-                        item.forum?.let { target -> MenuAction("Открыть раздел", { menu = false }) { open(target) } }
-                        topicId(item.entry.key.url)?.let { topic ->
-                            MenuAction("Вложения", { menu = false }) { openAttachments(topic) }
-                            MenuAction("Заметки темы", { menu = false }) { openNotes(topic, item.entry.title) }
-                            MenuAction("Подписка", { menu = false }) { subscribe = item }
-                        }
-                        MenuAction(if (item.pinned) "Открепить" else "Закрепить", { menu = false }) {
-                            model.change(FavoriteChange.Pin(item)) {}
-                        }
-                        MenuAction("Удалить из избранного", { menu = false }) { remove = item }
                     }
-                }) { open(item.firstUnread ?: item.entry.key) }
-            }
-            if (state.next != null) item {
-                FlowRow(Modifier.padding(12.dp)) {
-                    TextButton(enabled = !busy, onClick = { model.more() }) { Text("Следующие") }
-                    TextButton(enabled = !busy, onClick = { model.more(all = true) }) { Text("Загрузить все") }
+                }
+                val filtered = state.items.filter { (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
+                val ordered = if (state.options.unreadFirst) filtered.sortedByDescending { it.entry.unread } else filtered
+                if (state.loaded && ordered.isEmpty() && !state.loading) {
+                    item {
+                        Text(
+                            if (state.items.isEmpty()) "Тем в избранном нет" else "Нет тем с выбранными фильтрами",
+                            Modifier.padding(20.dp),
+                        )
+                    }
+                }
+                items(ordered, key = Favorite::id) { item ->
+                    var menu by remember { mutableStateOf(false) }
+                    val summary = if (item.pinned) listOf("Закреплено", item.entry.summary)
+                        .filter(String::isNotBlank).joinToString(" · ") else item.entry.summary
+                    EntryRow(item.entry.copy(summary = summary), actions = {
+                        TopicOverflow(item.entry.unread, menu, { menu = it }, enabled = !busy) {
+                            if (item.entry.key.kind == PageKind.Topic) {
+                                MenuAction("Первое сообщение", { menu = false }) { open(item.entry.key) }
+                                MenuAction("Продолжить чтение", { menu = false }) { resume(item.entry.key) }
+                            }
+                            MenuAction("Поделиться ссылкой", { menu = false }) { share(item.entry.key) }
+                            item.firstUnread?.let { target -> MenuAction("Новое сообщение", { menu = false }) { open(target) } }
+                            item.last?.let { target -> MenuAction("Последнее сообщение", { menu = false }) { open(target) } }
+                            item.forum?.let { target -> MenuAction("Открыть раздел", { menu = false }) { open(target) } }
+                            topicId(item.entry.key.url)?.let { topic ->
+                                MenuAction("Вложения", { menu = false }) { openAttachments(topic) }
+                                MenuAction("Заметки темы", { menu = false }) { openNotes(topic, item.entry.title) }
+                                MenuAction("Подписка", { menu = false }) { subscribe = item }
+                            }
+                            MenuAction(if (item.pinned) "Открепить" else "Закрепить", { menu = false }) {
+                                model.change(FavoriteChange.Pin(item)) {}
+                            }
+                            MenuAction("Удалить из избранного", { menu = false }) { remove = item }
+                        }
+                    }) { openFavorite(item) }
+                }
+                if (state.next != null) item {
+                    FlowRow(Modifier.padding(12.dp)) {
+                        TextButton(enabled = !busy, onClick = { model.more() }) { Text("Следующие") }
+                        TextButton(enabled = !busy, onClick = { model.more(all = true) }) { Text("Загрузить все") }
+                    }
                 }
             }
         }

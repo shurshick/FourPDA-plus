@@ -16,7 +16,7 @@ internal fun Element.addPostAuthor(source: Element?, base: String) {
     }
     val details = Element("div").addClass("post-author-details")
     var reputation: String? = null
-    if (member != null && author != null) {
+    if (member != null) {
         val profile = Site.profile(member).url
         val displayName = name.ifBlank { "Профиль" }
         val avatar = appendElement("a").addClass("post-avatar").attr("href", profile)
@@ -30,7 +30,7 @@ internal fun Element.addPostAuthor(source: Element?, base: String) {
             portrait.appendElement("img").attr("src", it).attr("alt", "").attr("loading", "lazy")
         }
         details.appendElement("a").attr("href", profile).text(displayName)
-        reputation = source?.select("a[href]")?.firstNotNullOfOrNull { anchor ->
+        reputation = source.select("a[href]").firstNotNullOfOrNull { anchor ->
             val link = Site.link(base, anchor.attr("href")) ?: return@firstNotNullOfOrNull null
             if (link.queryParameter("mid") == member && Site.destination(link)?.kind == PageKind.Reputation) {
                 anchor.text().takeIf(reputationNumber::matches)

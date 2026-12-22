@@ -49,6 +49,7 @@ sealed interface Page {
         val pageFiles: List<String> = emptyList(),
         val readers: List<Entry> = emptyList(),
         val editablePosts: Set<String> = emptySet(),
+        val signaturePosts: Set<String> = emptySet(),
     ) : Page
 }
 
@@ -152,6 +153,7 @@ internal class FourPdaParser : PageParser {
         if (posts.isEmpty()) return null
         val body = Element("div")
         val editablePosts = mutableSetOf<String>()
+        val signaturePosts = mutableSetOf<String>()
         val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url))
         for (post in posts) {
             val section = body.appendElement("section").addClass("forum-post")
@@ -215,7 +217,10 @@ internal class FourPdaParser : PageParser {
             sizes.forEach { (span, style) -> span.addClass(style) }
             editNotes.addClass("post-edit-note")
             section.appendChild(message.addClass("post-text"))
-            signature?.let { postSignature(it, doc.location()) }?.let(section::appendChild)
+            signature?.let { postSignature(it, doc.location()) }?.let { footer ->
+                section.appendChild(footer)
+                if (id != null) signaturePosts.add(id)
+            }
             section.select("img[src]").attr("loading", "lazy")
         }
         val pager = forumPager(doc, PageKind.Topic)
@@ -241,6 +246,7 @@ internal class FourPdaParser : PageParser {
                 Entry(profile, reader.text())
             }.distinctBy(Entry::key),
             editablePosts = editablePosts,
+            signaturePosts = signaturePosts,
         )
     }
 

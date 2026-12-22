@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +44,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +68,7 @@ import androidx.navigation.compose.rememberNavController
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.R
 import io.github.shurshick.fourpdaplus.data.ForumSection
+import io.github.shurshick.fourpdaplus.preferences
 import io.github.shurshick.fourpdaplus.data.PostComposer
 import io.github.shurshick.fourpdaplus.data.ComposerTarget
 import io.github.shurshick.fourpdaplus.data.PostMode
@@ -107,6 +113,8 @@ internal fun Shell(
     val nav = rememberNavController()
     LaunchedEffect(app) { app.auth.restore() }
     val account by app.auth.account.collectAsStateWithLifecycle()
+    val openingFlow = remember(app) { app.preferences.favoriteOpening() }
+    val favoriteOpening by openingFlow.collectAsStateWithLifecycle(FavoriteOpening.Resume)
     val incomingPage by incoming.collectAsStateWithLifecycle()
     LaunchedEffect(incomingPage) {
         incomingPage?.let {
@@ -261,10 +269,18 @@ internal fun Shell(
             ) {
                 composable(Section.News.name) { RemotePage(app, Site.allNews, nav, openExternal) }
                 composable(Section.Forum.name) {
-                    Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) }) {
-                        ForumShortcut("QMS", R.drawable.ic_chat) { nav.openPage(qmsPage()) }
-                        ForumShortcut("Упоминания", R.drawable.ic_notify) { nav.openPage(Site.mentions) }
-                        ForumShortcut("История", R.drawable.ic_history) { nav.navigate("history") }
+                    var tab by rememberSaveable { mutableStateOf(ForumTab.Sections) }
+                    val tabs = rememberSaveableStateHolder()
+                    Column(Modifier.fillMaxSize()) {
+                        ForumTabs(tab) { tab = it }
+                        tabs.SaveableStateProvider(tab.name) {
+                            when (tab) {
+                                ForumTab.Sections -> Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) })
+                                ForumTab.Qms -> RemotePage(app, qmsPage(), nav, openExternal, account, favorites)
+                                ForumTab.Mentions -> RemotePage(app, Site.mentions, nav, openExternal, account, favorites)
+                                ForumTab.History -> HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
+                            }
+                        }
                     }
                 }
                 composable(Section.Favorites.name) {
@@ -273,6 +289,12 @@ internal fun Shell(
                         { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
                         { sharePage(context, it) },
                         { topic, title -> nav.openNotes(topic, title) },
+                        openFavorite = { item ->
+                            scope.launch {
+                                val saved = if (favoriteOpening == FavoriteOpening.Resume) app.savedTopic(account, item.entry.key) else null
+                                nav.openPage(favoriteOpening.destination(item, saved))
+                            }
+                        },
                     )
                 }
                 composable(editorRoute) { entry ->
@@ -329,7 +351,16 @@ internal fun Shell(
                 composable(Section.Settings.name) {
                     PreferencesList(theme, account?.name, { nav.navigate("diagnostics") },
                         { nav.navigate("account") }, { nav.navigate("alerts") }, { nav.navigate("notes") },
-                        { nav.navigate("offline") }) {
+                        { nav.navigate("offline") }, favoriteOpening, { choice ->
+                            scope.launch {
+                                try {
+                                    app.preferences.writeFavoriteOpening(choice)
+                                } catch (_: IOException) {
+                                    Toast.makeText(context, "Не удалось сохранить настройку", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    ) {
                         scope.launch {
                             try {
                                 onTheme(it)
@@ -445,7 +476,7 @@ private fun RemotePage(
         }
     }
     PageScreen(
-        viewModel(key = "page-${active?.http?.hashCode()}", factory = factory), key, { nav.openPage(it) }, openExternal,
+        viewModel(key = "page-${active?.http?.hashCode()}-${key.url}", factory = factory), key, { nav.openPage(it) }, openExternal,
         back = { nav.popBackStack() },
         openAttachments = { nav.navigate("attachments/$it") },
         openFile = { nav.navigate("file/${Uri.encode(it.url.toString())}") },
@@ -486,10 +517,13 @@ private fun RemotePage(
     }
 }
 
-private suspend fun FourPdaApp.resumeTopic(account: ForumAccount?, page: PageKey): PageKey {
-    val topic = topicId(page.url) ?: return page
+private suspend fun FourPdaApp.resumeTopic(account: ForumAccount?, page: PageKey): PageKey =
+    savedTopic(account, page) ?: page
+
+private suspend fun FourPdaApp.savedTopic(account: ForumAccount?, page: PageKey): PageKey? {
+    val topic = topicId(page.url) ?: return null
     val saved = try { history.get(account?.id ?: "guest", topic) } catch (_: SQLiteException) { null }
-    return saved?.let { PageKey(PageKind.Topic, it.url) } ?: page
+    return saved?.let { PageKey(PageKind.Topic, it.url) }
 }
 
 private fun sharePage(context: Context, page: PageKey) {
@@ -531,7 +565,6 @@ private fun Catalog(
     parent: String?,
     openSection: (String) -> Unit,
     openPage: (PageKey) -> Unit,
-    actions: (@Composable () -> Unit)? = null,
 ) {
     var sections by remember { mutableStateOf<List<ForumSection>?>(null) }
     LaunchedEffect(app) { sections = app.catalog.sections() }
@@ -540,11 +573,6 @@ private fun Catalog(
     val parentSection = all.firstOrNull { it.id == parent }
     val parents = remember(all) { all.mapNotNull { it.parent }.toSet() }
     LazyColumn {
-        if (actions != null) item {
-            FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                actions()
-            }
-        }
         if (parentSection != null) {
             item { Title(parentSection.title) }
             if (parentSection.hasTopics) item {
@@ -552,7 +580,7 @@ private fun Catalog(
             }
         }
         items(children, key = { it.id }) { item ->
-            CatalogRow(item.title, item.description) {
+            CatalogRow(item.title, item.description, leading = { ForumSectionIcon(item) }) {
                 if (item.id in parents) openSection(item.id) else openPage(Site.forum(item.id))
             }
         }
@@ -560,9 +588,16 @@ private fun Catalog(
 }
 
 @Composable
-private fun CatalogRow(title: String, description: String, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+private fun CatalogRow(title: String, description: String, leading: (@Composable () -> Unit)? = null, action: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action)
+            .padding(horizontal = 16.dp, vertical = if (leading == null) 12.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (description.isNotBlank()) Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -575,13 +610,6 @@ private fun CatalogRow(title: String, description: String, action: () -> Unit) {
 }
 
 @Composable
-private fun ForumShortcut(title: String, icon: Int, open: () -> Unit) {
-    androidx.compose.material3.AssistChip(onClick = open, label = { Text(title) }, leadingIcon = {
-        Icon(painterResource(icon), null, Modifier.size(16.dp))
-    })
-}
-
-@Composable
 private fun PreferencesList(
     choice: ThemeChoice,
     account: String?,
@@ -590,17 +618,40 @@ private fun PreferencesList(
     openAlerts: () -> Unit,
     openNotes: () -> Unit,
     openOfflinePages: () -> Unit,
+    favoriteOpening: FavoriteOpening,
+    selectFavoriteOpening: (FavoriteOpening) -> Unit,
     select: (ThemeChoice) -> Unit,
 ) {
     var showThemes by remember { mutableStateOf(false) }
+    var chooseFavoriteOpening by rememberSaveable { mutableStateOf(false) }
     LazyColumn {
-        item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", openAccount) }
-        item { CatalogRow("Уведомления", "QMS, упоминания и избранное", openAlerts) }
-        item { CatalogRow("Заметки", "Синхронизация и копии SQLite", openNotes) }
-        item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", openOfflinePages) }
+        item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", action = openAccount) }
+        item { CatalogRow("Уведомления", "QMS, упоминания и избранное", action = openAlerts) }
+        item { CatalogRow("Заметки", "Синхронизация и копии SQLite", action = openNotes) }
+        item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", action = openOfflinePages) }
+        item { CatalogRow("Открывать темы из избранного", favoriteOpening.label) { chooseFavoriteOpening = true } }
         item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
-        item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", openDiagnostics) }
+        item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", action = openDiagnostics) }
     }
+    if (chooseFavoriteOpening) AlertDialog(
+        onDismissRequest = { chooseFavoriteOpening = false },
+        title = { Text("Открывать темы из избранного") },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                for (option in FavoriteOpening.entries) Row(
+                    Modifier.fillMaxWidth().selectable(selected = option == favoriteOpening, role = Role.RadioButton, onClick = {
+                        selectFavoriteOpening(option)
+                        chooseFavoriteOpening = false
+                    }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = option == favoriteOpening, onClick = null, modifier = Modifier.padding(12.dp))
+                    Text(option.label, Modifier.padding(start = 8.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { chooseFavoriteOpening = false }) { Text("Закрыть") } },
+    )
     if (showThemes) AlertDialog(
         onDismissRequest = { showThemes = false },
         title = { Text("Тема оформления") },

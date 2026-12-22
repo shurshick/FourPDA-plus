@@ -14,7 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageKind
@@ -47,6 +51,8 @@ internal fun Reader(
     followLatest: Int = 0,
     topicUrl: String? = null,
     onVisiblePost: (String, String, Long) -> Unit = { _, _, _ -> },
+    refreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.background.toArgb()
@@ -62,6 +68,7 @@ internal fun Reader(
     val currentLink by rememberUpdatedState(onLink)
     val ready by rememberUpdatedState(onReady)
     val visiblePost by rememberUpdatedState(onVisiblePost)
+    val refresh by rememberUpdatedState(onRefresh)
     var scroll by rememberSaveable(key.url) { mutableIntStateOf(-1) }
     val html = """
         <!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -82,6 +89,7 @@ internal fun Reader(
           --post-surface: ${colors.surface.toArgb().css()}; --post-header: ${colors.surfaceContainerHigh.toArgb().css()};
           --post-line: $line; --post-muted: $muted; --post-quote: ${colors.outline.toArgb().css()} }
         $TOPIC_POST_STYLES
+        .post-signature:not(.show-signature) { display: none }
         """ else ""}
         ${if (chat) """
         body { box-sizing: border-box; min-height: 100vh; padding: 4px 10px 6px; max-width: 60ch; font-size: .94rem;
@@ -105,7 +113,7 @@ internal fun Reader(
     val document = ReaderDocument(html, followLatest, topicUrl)
     AndroidView(
         factory = { context ->
-            object : WebView(context) {
+            val web = object : WebView(context) {
                 override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                     val keepLatest = chat && oldh > h && h > 0 && computeVerticalScrollRange() - scrollY <= oldh
                     super.onSizeChanged(w, h, oldw, oldh)
@@ -118,15 +126,32 @@ internal fun Reader(
                 settings.allowContentAccess = false
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
+            SwipeRefreshLayout(context).apply {
+                addView(web)
+                tag = web
+                setOnRefreshListener { refresh?.invoke() }
+            }
         },
-        modifier = modifier,
-        onRelease = {
-            it.tag = null
-            it.setOnScrollChangeListener(null)
+        modifier = modifier.semantics {
+            if (onRefresh != null) customActions = listOf(CustomAccessibilityAction("Обновить") {
+                onRefresh()
+                true
+            })
+        },
+        onRelease = { container ->
+            val web = container.tag as WebView
+            web.tag = null
+            web.setOnScrollChangeListener(null)
             ready(null)
-            it.destroy()
+            container.removeView(web)
+            web.destroy()
         },
-        update = { view ->
+        update = { container ->
+            container.isEnabled = onRefresh != null
+            container.setColorSchemeColors(colors.primary.toArgb())
+            container.setProgressBackgroundColorSchemeColor(colors.surfaceContainerHigh.toArgb())
+            container.isRefreshing = refreshing
+            val view = container.tag as WebView
             val previous = view.tag as? ReaderDocument
             if (previous != document) {
                 val offset = scroll

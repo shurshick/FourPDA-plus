@@ -43,8 +43,6 @@ import io.github.shurshick.fourpdaplus.data.ProfileLink
 @Composable
 internal fun ProfileScreen(
     profile: ForumProfile,
-    loading: Boolean,
-    refresh: () -> Unit,
     onQms: () -> Unit,
     onReputation: () -> Unit,
     onPosts: () -> Unit,
@@ -69,7 +67,6 @@ internal fun ProfileScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                     TopicOverflow(false, menu, { menu = it }, description = "Действия с профилем") {
-                        DropdownMenuItem(text = { Text("Обновить") }, enabled = !loading, onClick = { menu = false; refresh() })
                         DropdownMenuItem(text = { Text("Поделиться профилем") }, onClick = { menu = false; share() })
                         DropdownMenuItem(text = { Text("Открыть в браузере") }, onClick = { menu = false; browser() })
                     }

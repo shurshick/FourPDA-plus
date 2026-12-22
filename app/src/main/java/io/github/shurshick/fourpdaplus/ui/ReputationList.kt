@@ -33,8 +33,6 @@ internal fun ReputationList(
     page: Page.Reputation,
     key: PageKey,
     open: (PageKey) -> Unit,
-    refresh: () -> Unit,
-    loading: Boolean,
 ) {
     val url = Site.link(key.url, key.url) ?: return
     val member = url.queryParameter("mid") ?: return
@@ -48,9 +46,6 @@ internal fun ReputationList(
                 FilterChip(outgoing, { if (!outgoing) open(reputationPage(member, outgoing = true, oldest = oldest)) }, { Text("Выдана") })
                 FilterChip(oldest, { open(reputationPage(member, outgoing, !oldest)) },
                     { Text(if (oldest) "Сначала старые" else "Сначала новые") })
-                IconButton(onClick = refresh, enabled = !loading) {
-                    Icon(painterResource(R.drawable.ic_refresh), "Обновить репутацию")
-                }
             }
         }
         if (page.items.isEmpty()) item { Text("Записей нет", Modifier.padding(20.dp)) }

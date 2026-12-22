@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +26,23 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+
+internal enum class ForumTab(val label: String) {
+    Sections("Разделы"), Qms("QMS"), Mentions("Упоминания"), History("История")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ForumTabs(selected: ForumTab, select: (ForumTab) -> Unit) {
+    PrimaryTabRow(selectedTabIndex = selected.ordinal, containerColor = MaterialTheme.colorScheme.surface) {
+        for (tab in ForumTab.entries) Tab(
+            selected = tab == selected, onClick = { select(tab) },
+            selectedContentColor = MaterialTheme.colorScheme.primary,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = { Text(tab.label, maxLines = 2, style = MaterialTheme.typography.labelMedium) },
+        )
+    }
+}
 
 @Composable
 internal fun AppDock(selected: Section, select: (Section) -> Unit) {

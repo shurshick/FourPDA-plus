@@ -23,6 +23,9 @@ import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.MainActivity
 import io.github.shurshick.fourpdaplus.preferences
 import io.github.shurshick.fourpdaplus.ui.ThemeChoice
+import io.github.shurshick.fourpdaplus.ui.FavoriteOpening
+import io.github.shurshick.fourpdaplus.ui.favoriteOpening
+import io.github.shurshick.fourpdaplus.ui.writeFavoriteOpening
 import io.github.shurshick.fourpdaplus.ui.themeChoice
 import io.github.shurshick.fourpdaplus.ui.writeTheme
 import java.io.File
@@ -39,6 +42,109 @@ import org.jsoup.Jsoup
 class ReaderLiveTest {
     private val instrument = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrument.targetContext.applicationContext as FourPdaApp
+
+    @Test fun pullsToRefreshInNewsAndLiveTopic(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("forumControls4pda") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        app.startActivity(Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        val newsList = checkNotNull(findMatching(100) {
+            it.isScrollable && it.isVisibleToUser && it.packageName?.toString() == app.packageName
+        }) { "The news list did not render" }
+        val newsBefore = requireNotNull(app.pages.cached(Site.allNews)).storedAt
+        swipeDown(newsList)
+        withTimeout(12_000) {
+            while ((app.pages.cached(Site.allNews)?.storedAt ?: 0) <= newsBefore) delay(200)
+        }
+        Log.i("ForumControls", "Real pull-to-refresh refreshed the news cache")
+        val topic = "1116225"
+        val previous = app.history.get(account.id, topic)
+        try {
+            val url = forumHome.newBuilder().addQueryParameter("showtopic", topic).addQueryParameter("st", "20").build()
+            open(PageKey(PageKind.Topic, url.toString()))
+            await("#21")
+            val before = topicResponses()
+            swipeReaderDown()
+            withTimeout(15_000) {
+                while (topicResponses() <= before) delay(200)
+            }
+            await("#21")
+            Log.i("ForumControls", "Real pull-to-refresh refreshed the news cache and reloaded the live topic")
+        } finally {
+            if (previous == null) app.history.remove(account.id, topic) else app.history.put(previous)
+        }
+    }
+
+    private fun topicResponses(): Int = shellOutput(
+        "logcat -d --pid=${android.os.Process.myPid()} -s FourPda:D",
+    ).lineSequence().count { "Topic response" in it }
+
+    @Test fun opensForumTabsAndResumesFromFavoriteCard(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("forumControls4pda") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        val favorites = requireNotNull(parseFavorites((http.get(favoritesUrl.toString()) as FetchResult.Ok).page))
+        val previousChoice = app.preferences.favoriteOpening().first()
+        var topic: String? = null
+        var previous: TopicVisit? = null
+        try {
+            app.startActivity(Intent(app, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            click("Форум")
+            await("Android")
+            click("QMS")
+            awaitSelectedTab("QMS")
+            click("Упоминания")
+            awaitSelectedTab("Упоминания")
+            click("История")
+            awaitSelectedTab("История")
+            click("Настройки")
+            click("Открывать темы из избранного")
+            click("Продолжить чтение")
+            withTimeout(5_000) { app.preferences.favoriteOpening().first { it == FavoriteOpening.Resume } }
+            click("Избранное")
+
+            val visible = awaitMatching("favorite topic") { node ->
+                node.isVisibleToUser && favorites.items.any { it.entry.key.kind == PageKind.Topic && node.matches(it.entry.title) }
+            }
+            val item = favorites.items.first { visible.matches(it.entry.title) }
+            val id = requireNotNull(topicId(item.entry.key.url))
+            topic = id
+            previous = app.history.get(account.id, id)
+            val actual = (http.get(item.entry.key.url) as FetchResult.Ok).page
+            val posts = Jsoup.parse(actual.html).select(".post_body[id]")
+            val first = posts.first()!!.id().removePrefix("post-main-")
+            val post = posts[3].id().removePrefix("post-main-")
+            val where = Site.link(actual.url, actual.url)!!.newBuilder().fragment("entry$post").build().toString()
+            app.history.put(TopicVisit(account.id, id, item.entry.title, where, System.currentTimeMillis()))
+            click(item.entry.title)
+            await("Действия с сообщением")
+            withTimeout(12_000) { while (visibleTopicPost() != post) delay(200) }
+            Log.i("ForumControls", "Favorite card opened saved post $post with the default opening behavior")
+            click("Назад")
+            awaitSelectedTab("Избранное")
+            click("Настройки")
+            val settingsVisible = findMatching(4) { it.matches("К первому сообщению") && it.isVisibleToUser }
+            if (settingsVisible == null) {
+                awaitSelectedTab("Настройки")
+                tapWebAction("Открывать темы из избранного")
+            }
+            click("К первому сообщению")
+            withTimeout(5_000) { app.preferences.favoriteOpening().first { it == FavoriteOpening.First } }
+            click("Избранное")
+            click(item.entry.title)
+            await("Действия с сообщением")
+            withTimeout(12_000) { while (visibleTopicPost() != first) delay(200) }
+            Log.i("ForumControls", "Favorite card honored the explicit first-post setting")
+        } finally {
+            app.preferences.writeFavoriteOpening(previousChoice)
+            topic?.let { id ->
+                if (previous == null) app.history.remove(account.id, id) else app.history.put(requireNotNull(previous))
+            }
+        }
+    }
 
     @Test fun opensAuthorProfilesFromLiveTopic(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("postAuthor4pda") == "true")
@@ -175,7 +281,14 @@ class ReaderLiveTest {
         val repo = app.forumPages(account)
         val response = repo.refresh(key) as RefreshResult.Content
         val original = response.value as Page.Reader
-        val enriched = repo.topicSignatures(key, response.url, original)
+        val enriched = withTimeout(30_000) {
+            var page = repo.topicSignatures(key, response.url, original)
+            while (page.signaturePosts.isEmpty()) {
+                delay(700)
+                page = repo.topicSignatures(key, response.url, original)
+            }
+            page
+        }
         val posts = Jsoup.parseBodyFragment(enriched.html).select("section.forum-post")
         check(posts.size > 1 && posts.all { it.children().any { node -> node.hasClass("post-header") } })
         check(posts.any { it.selectFirst(".post-byline small") != null && it.selectFirst(".post-byline span") != null })
@@ -184,11 +297,18 @@ class ReaderLiveTest {
         Log.i("TopicPresentation", "Matched $signatures signatures to ${posts.size} posts in DNS Club")
         val signed = posts.filter { it.selectFirst("footer.post-signature") != null }
             .minBy { it.selectFirst(".post-text")?.text()?.length ?: Int.MAX_VALUE }
-        val signedUrl = forumHome.newBuilder().addQueryParameter("showtopic", "1117490")
-            .addQueryParameter("view", "findpost").addQueryParameter("p", signed.id().removePrefix("entry")).build()
-        open(PageKey(PageKind.Topic, signedUrl.toString()))
-        await("Подпись")
-        Log.i("TopicPresentation", "Found a signature in the rendered post")
+        open(key)
+        await("Действия с сообщением")
+        val selector = "#${signed.id()} > footer.post-signature"
+        withTimeout(12_000) {
+            while (evaluateTopic("Boolean(document.querySelector('$selector'))") != "true") delay(200)
+        }
+        check(evaluateTopic("getComputedStyle(document.querySelector('$selector')).display") == "\"none\"")
+        evaluateTopic("document.querySelector('#${signed.id()} a.post-menu').click()")
+        click("Подпись автора")
+        awaitMatching("expanded signature") { it.matches("Подпись автора") && it.isVisibleToUser }
+        check(evaluateTopic("document.querySelector('$selector details').open") == "true")
+        Log.i("TopicPresentation", "Signature was hidden until it was opened from the post menu")
 
         val topic = PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=1116225&st=20")
         val previous = app.preferences.themeChoice().first()
@@ -363,7 +483,7 @@ class ReaderLiveTest {
         val before = (repo.refresh(key) as RefreshResult.Content).value as Page.QmsChat
         check(before.canReply && before.messages.isNotEmpty())
         open(key)
-        await("Обновить диалог")
+        await("Меню диалога")
         await("Отправить")
         val field = awaitMatching("QMS editor", ::isEditor)
         check(!await("Отправить").isEnabled)
@@ -372,8 +492,9 @@ class ReaderLiveTest {
         instrument.sendStringSync("Local draft")
         awaitMatching("QMS draft") { isEditor(it) && it.text?.toString() == "Local draft" }
         awaitMatching("send available") { it.matches("Отправить") && it.isEnabled }
-        click("Обновить диалог")
-        awaitMatching("refresh completed") { it.matches("Обновить диалог") && it.isEnabled }
+        evaluateTopic("window.scrollTo(0,0)")
+        swipeReaderDown()
+        awaitMatching("composer enabled again") { it.matches("Отправить") && it.isEnabled }
         val draft = awaitMatching("draft after refresh") { isEditor(it) && it.text?.toString() == "Local draft" }
         check(draft.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_MOVE_END)
@@ -485,6 +606,18 @@ class ReaderLiveTest {
         SystemClock.sleep(300)
     }
 
+    private fun swipeReaderDown() {
+        val viewer = awaitMatching("reader WebView") { it.className?.toString() == "android.webkit.WebView" && it.isVisibleToUser }
+        swipeDown(viewer)
+    }
+
+    private fun swipeDown(viewer: AccessibilityNodeInfo) {
+        val rect = Rect().also(viewer::getBoundsInScreen)
+        val start = rect.top + rect.height() / 7
+        val end = rect.top + rect.height() * 3 / 5
+        shellOutput("input swipe ${rect.centerX()} $start ${rect.centerX()} $end 420")
+    }
+
     private fun tapWebAction(label: String) {
         val node = awaitMatching(label) { it.matches(label) && it.isVisibleToUser }
         val bounds = Rect().also(node::getBoundsInScreen)
@@ -500,9 +633,12 @@ class ReaderLiveTest {
     private fun click(label: String) = clickMatching(label) { it.matches(label) }
 
     private fun clickMatching(label: String, predicate: (AccessibilityNodeInfo) -> Boolean) {
-        var node: AccessibilityNodeInfo? = awaitMatching(label, predicate)
-        while (node != null && !node.isClickable) node = node.parent
-        check(node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) { "Unable to open $label" }
+        checkNotNull(findMatching(50) { candidate ->
+            if (!candidate.isVisibleToUser || !predicate(candidate)) return@findMatching false
+            var node: AccessibilityNodeInfo? = candidate
+            while (node != null && !node.isClickable) node = node.parent
+            node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        }) { "Unable to open $label" }
     }
 
     private fun isEditor(node: AccessibilityNodeInfo): Boolean =
@@ -510,6 +646,10 @@ class ReaderLiveTest {
             node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
     private fun await(label: String) = awaitMatching(label) { it.matches(label) }
+
+    private fun awaitSelectedTab(label: String) = awaitMatching("selected $label tab") {
+        it.matches(label) && (it.isSelected || it.parent?.isSelected == true)
+    }
 
     private fun AccessibilityNodeInfo.matches(label: String): Boolean =
         text?.toString() == label || contentDescription?.toString() == label

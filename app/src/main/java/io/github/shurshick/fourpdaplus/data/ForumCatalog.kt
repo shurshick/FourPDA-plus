@@ -2,6 +2,7 @@ package io.github.shurshick.fourpdaplus.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import java.io.InputStream
 
@@ -11,6 +12,7 @@ internal data class ForumSection(
     val title: String,
     val description: String,
     val hasTopics: Boolean,
+    val iconUrl: String?,
 )
 
 internal class ForumCatalog(private val openAsset: () -> InputStream) {
@@ -24,7 +26,19 @@ internal class ForumCatalog(private val openAsset: () -> InputStream) {
                 entry.getString("title"),
                 if (entry.isNull("description")) "" else entry.optString("description"),
                 entry.optBoolean("isHasTopics"),
+                forumIconUrl(entry.optString("iconUrl")),
             )
         }
     }
+}
+
+internal fun forumIconUrl(value: String): String? {
+    val url = value.toHttpUrlOrNull()?.takeIf {
+        it.isHttps && it.port == 443 && it.username.isEmpty() && it.password.isEmpty()
+    } ?: return null
+    if (url.host == "ds-assets.cdn.devapps.ru") {
+        val file = url.pathSegments.singleOrNull()?.takeIf(String::isNotBlank) ?: return null
+        return requireNotNull(Site.HOME.toHttpUrlOrNull()).newBuilder().addPathSegment("s").addPathSegment(file).build().toString()
+    }
+    return url.takeIf { Site.allowed(it) }?.toString()
 }

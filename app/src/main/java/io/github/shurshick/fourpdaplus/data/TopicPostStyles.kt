@@ -73,5 +73,6 @@ a.post-menu:focus-visible { outline-offset: -3px }
   margin: 0 12px; padding: 6px 0 8px; border-top: 1px dashed var(--post-line);
   font-size: .79rem; line-height: 1.4; color: var(--post-muted);
 }
-.post-signature > small { display: block; margin-bottom: 1px; font-size: .72rem; font-weight: 650 }
+.post-signature details { margin: 0; padding: 3px 0 0; border: 0; background: transparent }
+.post-signature summary { margin-bottom: 2px; font-weight: 650 }
 """
