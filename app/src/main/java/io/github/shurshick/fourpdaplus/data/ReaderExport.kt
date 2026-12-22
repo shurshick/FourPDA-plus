@@ -55,7 +55,7 @@ internal fun readerExportHtml(key: PageKey, page: Page.Reader): String {
         """.trimIndent(),
     )
     // Reader markup is already cleaned by the page parser. Drop app-only menus.
-    document.select("a.post-menu, .post-avatar img").remove()
+    document.select("a.post-menu, .post-actions, .post-avatar img").remove()
     for (image in document.select("img")) {
         val label = image.attr("alt").ifBlank { "Изображение" }
         val url = image.absUrl("src").takeIf { it.startsWith("https://") }

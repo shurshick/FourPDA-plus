@@ -38,15 +38,27 @@ import androidx.compose.ui.unit.dp
 import io.github.shurshick.fourpdaplus.R
 
 @Composable
-internal fun ReaderBar(title: String, back: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+internal fun ReaderBar(
+    title: String,
+    back: () -> Unit,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit,
+) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Назад") }
-                Text(
-                    title, Modifier.weight(1f).padding(end = 4.dp).semantics { heading() },
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                )
+                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    Text(
+                        title, Modifier.semantics { heading() },
+                        maxLines = if (subtitle == null) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (subtitle != null) Text(
+                        subtitle, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 actions()
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

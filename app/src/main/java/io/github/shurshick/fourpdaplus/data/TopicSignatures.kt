@@ -25,7 +25,8 @@ internal fun mergeTopicSignatures(page: Page.Reader, desktop: HtmlPage): Page.Re
         val post = body.getElementById("entry$id") ?: continue
         if (post.children().any { it.hasClass("post-signature") }) continue
         val footer = postSignature(source, desktop.url) ?: continue
-        post.appendChild(footer)
+        val actions = post.children().firstOrNull { it.hasClass("post-actions") }
+        if (actions == null) post.appendChild(footer) else actions.before(footer)
         signedPosts.add(id)
     }
     return if (signedPosts != page.signaturePosts) page.copy(html = body.html(), signaturePosts = signedPosts) else page

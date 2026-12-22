@@ -55,6 +55,7 @@ internal fun forumPager(doc: Document, kind: PageKind, matches: ((HttpUrl) -> Bo
 }
 
 internal const val POST_MENU_PARAMETER = "fp_post"
+internal const val POST_QUOTE_PARAMETER = "fp_quote"
 
 internal fun postTarget(url: String): String? = Site.link(url, url)?.let { link ->
     link.fragment?.removePrefix("entry")?.takeIf { it.matches(Regex("""\d{1,15}""")) }

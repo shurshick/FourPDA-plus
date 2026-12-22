@@ -48,7 +48,7 @@ class TopicReaderTest {
             <div data-post="5"><div class="post_header"><div class="post_nick"><div class="dropdown"><a href="#" data-av="60/22-123.jpg" title="Вставить ник">Участник</a>
               <a href="#"><i>›</i></a><ul><li><a href="?showuser=22">Профиль</a></li></ul>
             </div></div><span class="post_date">Вчера&nbsp;| <a class="makepost_link" href="#entry5">#34</a></span>
-              <span class="post_user_info">
+              <span class="post_user_info"><span>Постоянный</span>
                 <a href="?act=rep&amp;view=history&amp;mid=9">900</a>
                 <a href="?act=rep&amp;view=win_add&amp;mid=22">+</a>
                 <a href="?act=rep&amp;view=history&amp;mid=22">−12</a>
@@ -72,6 +72,9 @@ class TopicReaderTest {
         assertEquals(listOf("https://4pda.to/forum/dl/post/8/file.zip"), topic.pageFiles)
         val render = Jsoup.parseBodyFragment(topic.html)
         assertEquals("Вчера", render.selectFirst("#entry5 .post-meta small")?.text())
+        assertEquals("Постоянный", render.selectFirst("#entry5 .post-rank")?.text())
+        assertEquals("Цитировать", render.selectFirst("#entry5 .post-actions a[href$=fp_quote=5]")?.text())
+        assertTrue(Jsoup.parse(readerExportHtml(key, topic)).select(".post-actions").isEmpty())
         assertEquals("Участник", render.selectFirst("#entry5 .post-author-details > a[href$=showuser=22]")?.text())
         val avatar = requireNotNull(render.selectFirst("#entry5 a.post-avatar"))
         assertEquals("Аватар Участник", avatar.attr("aria-label"))

@@ -39,6 +39,10 @@ internal fun Element.addPostAuthor(source: Element?, base: String) {
     } else if (name.isNotBlank()) {
         details.appendElement("b").text(name)
     }
+    source?.selectFirst(".post_user_info > span")?.text()
+        ?.takeIf { it.isNotBlank() && it.length <= 48 }?.let { rank ->
+            details.appendElement("span").addClass("post-rank").text(rank)
+        }
     val date = source?.selectFirst(".post_date")
     val number = date?.select("a")?.firstOrNull { it.text().matches(Regex("""#\d+""")) }?.text()
     val timestamp = date?.ownText()?.trim(' ', '|', '\u00a0').orEmpty().ifBlank {
@@ -46,13 +50,13 @@ internal fun Element.addPostAuthor(source: Element?, base: String) {
     }
     if (timestamp.isNotBlank() || number != null || reputation != null) {
         val byline = details.appendElement("div").addClass("post-byline")
-        if (timestamp.isNotBlank()) byline.appendElement("small").text(timestamp)
-        number?.let { byline.appendElement("span").text(it) }
         if (member != null && reputation != null) {
             byline.appendElement("a").addClass("post-reputation").attr("href", reputationPage(member).url)
                 .attr("aria-label", "Реп. $reputation · История репутации · ${name.ifBlank { "Автор" }}")
                 .text("Реп. $reputation")
         }
+        if (timestamp.isNotBlank()) byline.appendElement("small").text(timestamp)
+        number?.let { byline.appendElement("span").text(it) }
     }
     appendChild(details)
 }

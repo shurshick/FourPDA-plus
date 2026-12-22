@@ -25,6 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.shurshick.fourpdaplus.R
@@ -32,22 +35,27 @@ import io.github.shurshick.fourpdaplus.data.ForumPager
 import io.github.shurshick.fourpdaplus.data.PageKey
 
 @Composable
-internal fun PageNavigation(pager: ForumPager, open: (PageKey) -> Unit) {
+internal fun PageNavigation(pager: ForumPager, open: (PageKey) -> Unit, showEnds: Boolean = false) {
     var showJump by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
+                if (showEnds) PageEnd("«", "Первая страница", pager.first.takeIf { pager.page > 1 }, open)
                 IconButton(enabled = pager.previous != null, onClick = { pager.previous?.let(open) }) {
                     Icon(painterResource(R.drawable.ic_chevron_right), "Предыдущая страница", Modifier.rotate(180f))
                 }
                 TextButton(enabled = pager.step != null, onClick = { showJump = true }) {
-                    Text(pager.count?.let { "${pager.page} из $it" } ?: "Страница ${pager.page}")
+                    Text(
+                        if (showEnds) "К странице" else pager.count?.let { "${pager.page} из $it" } ?: "Страница ${pager.page}",
+                        maxLines = 1,
+                    )
                 }
                 IconButton(enabled = pager.next != null, onClick = { pager.next?.let(open) }) {
                     Icon(painterResource(R.drawable.ic_chevron_right), "Следующая страница")
                 }
+                if (showEnds) PageEnd("»", "Последняя страница", pager.last.takeIf { pager.next != null }, open)
             }
         }
     }
@@ -77,5 +85,15 @@ internal fun PageNavigation(pager: ForumPager, open: (PageKey) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { showJump = false }) { Text("Отмена") } },
         )
+    }
+}
+
+@Composable
+private fun PageEnd(symbol: String, label: String, page: PageKey?, open: (PageKey) -> Unit) {
+    IconButton(
+        onClick = { page?.let(open) }, enabled = page != null,
+        modifier = Modifier.semantics { contentDescription = label },
+    ) {
+        Text(symbol, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
     }
 }

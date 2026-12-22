@@ -154,7 +154,10 @@ internal class FourPdaParser : PageParser {
         val body = Element("div")
         val editablePosts = mutableSetOf<String>()
         val signaturePosts = mutableSetOf<String>()
-        val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url))
+        val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url)).build()
+        val forum = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
+            Site.link(doc.location(), it.attr("href"))?.let(Site::destination)?.takeIf { link -> link.kind == PageKind.Forum }
+        }.lastOrNull()
         for (post in posts) {
             val section = body.appendElement("section").addClass("forum-post")
             val row = post.closest("[data-post]") ?: post.parents().firstOrNull {
@@ -193,7 +196,7 @@ internal class FourPdaParser : PageParser {
             }
             if (id != null) {
                 header.appendElement("a").addClass("post-menu").attr("aria-label", "Действия с сообщением")
-                    .attr("href", topicUrl.setQueryParameter(POST_MENU_PARAMETER, id).build().toString()).text("⋮")
+                    .attr("href", topicUrl.newBuilder().setQueryParameter(POST_MENU_PARAMETER, id).build().toString()).text("⋮")
                 if (row?.select("a[href]")?.any { link ->
                     validPostLink(doc.location(), link.attr("href"))?.let {
                         it.queryParameter("p") == id &&
@@ -221,12 +224,14 @@ internal class FourPdaParser : PageParser {
                 section.appendChild(footer)
                 if (id != null) signaturePosts.add(id)
             }
+            if (id != null && forum != null) {
+                val quote = topicUrl.newBuilder().addQueryParameter(POST_QUOTE_PARAMETER, id).build()
+                section.appendElement("div").addClass("post-actions")
+                    .appendElement("a").attr("href", quote.toString()).text("Цитировать")
+            }
             section.select("img[src]").attr("loading", "lazy")
         }
         val pager = forumPager(doc, PageKind.Topic)
-        val forum = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
-            Site.link(doc.location(), it.attr("href"))?.let(Site::destination)?.takeIf { link -> link.kind == PageKind.Forum }
-        }.lastOrNull()
         val files = posts.select("a[href]").mapNotNull { anchor ->
             attachmentLink(doc.location(), anchor.attr("href"), anchor.text())?.url?.toString()
         }.distinct()

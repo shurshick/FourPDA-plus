@@ -76,6 +76,7 @@ import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.ComposerTarget
 import io.github.shurshick.fourpdaplus.data.PostMode
 import io.github.shurshick.fourpdaplus.data.POST_MENU_PARAMETER
+import io.github.shurshick.fourpdaplus.data.POST_QUOTE_PARAMETER
 import io.github.shurshick.fourpdaplus.data.forumHome
 import io.github.shurshick.fourpdaplus.data.Page
 import io.github.shurshick.fourpdaplus.data.PageKey
@@ -181,11 +182,14 @@ internal fun PageScreen(
     }
     Column(Modifier.fillMaxSize().then(if (chatRoute || showFind) Modifier.imePadding() else Modifier)) {
         if (topic != null || chatRoute) {
-            ReaderBar(page?.title ?: chat?.reader?.title ?: if (chatRoute) "Диалог QMS" else "Тема", back) {
+            val position = page?.pager?.let { pager ->
+                pager.count?.let { "Стр. ${pager.page} / $it" } ?: "Стр. ${pager.page}"
+            } ?: page?.pageNumber?.takeIf(String::isNotBlank)?.let { "Стр. $it" }
+            ReaderBar(page?.title ?: chat?.reader?.title ?: if (chatRoute) "Диалог QMS" else "Тема", back, position) {
                 val parent = page?.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
-                if (topic != null && parent != null) IconButton(onClick = {
-                    compose(ComposerTarget(PostMode.Reply, parent, topic, null))
-                }) { Icon(painterResource(R.drawable.ic_chat), "Ответить") }
+                if (topic != null && page != null) IconButton(onClick = {
+                    if (showFind) closeFind() else showFind = true
+                }) { Icon(painterResource(R.drawable.ic_search), "Найти на странице") }
                 if (topic != null) IconButton(onClick = { openAttachments(topic) }) {
                     Icon(painterResource(R.drawable.ic_attachment), "Вложения")
                 }
@@ -193,6 +197,9 @@ internal fun PageScreen(
                     TopicOverflow(false, topicMenu, { topicMenu = it }, description = if (chatRoute) "Меню диалога" else "Меню темы") {
                         if (topic != null) {
                             if (page != null) {
+                                if (parent != null) MenuAction("Ответить", { topicMenu = false }) {
+                                    compose(ComposerTarget(PostMode.Reply, parent, topic, null))
+                                }
                                 MenuAction("Избранное", { topicMenu = false }) { favorite(topic) }
                                 MenuAction("Добавить заметку", { topicMenu = false }) { addNote(topicNote(topic, page.title)) }
                                 MenuAction("Заметки темы", { topicMenu = false }) { notes(topic, page.title) }
@@ -203,6 +210,8 @@ internal fun PageScreen(
                                     navigate(PageKey(PageKind.Writers, writersUrl.toString()))
                                 }
                                 MenuAction("Кто читает", { topicMenu = false }) { readers = page.readers }
+                                MenuAction("В начало страницы", { topicMenu = false }) { reader?.pageUp(true) }
+                                MenuAction("В конец страницы", { topicMenu = false }) { reader?.pageDown(true) }
                                 page.forum?.let { forum ->
                                     MenuAction("Открыть раздел", { topicMenu = false }) { navigate(forum) }
                                 }
@@ -222,7 +231,7 @@ internal fun PageScreen(
                             }
                             if (chat != null) MenuAction("К последним сообщениям", { topicMenu = false }) { reader?.pageDown(true) }
                         }
-                        if (page != null || chat != null) MenuAction("Найти на странице", { topicMenu = false }) {
+                        if (chat != null) MenuAction("Найти на странице", { topicMenu = false }) {
                             if (showFind) closeFind() else showFind = true
                         }
                     }
@@ -342,10 +351,14 @@ internal fun PageScreen(
                     Reader(
                         content, key,
                         { link ->
-                            val post = Site.link(key.url, link)?.takeIf { it.queryParameter("showtopic") == topic }
-                                ?.queryParameter(POST_MENU_PARAMETER)?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
+                            val action = Site.link(key.url, link)?.takeIf { it.queryParameter("showtopic") == topic }
+                            val post = action?.queryParameter(POST_MENU_PARAMETER)?.takeIf { (it.toLongOrNull() ?: 0) > 0 }
+                            val quote = action?.queryParameter(POST_QUOTE_PARAMETER)?.takeIf { (it.toLongOrNull() ?: 0) > 0 }
+                            val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
                             if (topic != null && post != null) {
                                 postMenu = post
+                            } else if (topic != null && quote != null && parent != null) {
+                                compose(ComposerTarget(PostMode.Quote, parent, topic, quote))
                             } else {
                                 val file = attachmentLink(key.url, link, "")
                                 val destination = Site.link(key.url, link)?.let(Site::destination)
@@ -363,7 +376,7 @@ internal fun PageScreen(
                         refreshing = state.loading, onRefresh = viewModel::refresh,
                         onReady = onReaderReady,
                     )
-                    if (content.pager != null) PageNavigation(content.pager, navigate)
+                    if (content.pager != null) PageNavigation(content.pager, navigate, showEnds = topic != null)
                     else if (content.previous != null || content.next != null) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
