@@ -100,14 +100,13 @@ class ReaderLiveTest {
             awaitSelectedTab("Упоминания")
             click("История")
             awaitSelectedTab("История")
-            click("Настройки")
-            click("Открывать темы из избранного")
-            click("Продолжить чтение")
-            withTimeout(5_000) { app.preferences.favoriteOpening().first { it == FavoriteOpening.Resume } }
+            app.preferences.writeFavoriteOpening(FavoriteOpening.Resume)
             click("Избранное")
+            awaitMatching("loaded favorites") { it.matches("Фильтры") && it.isEnabled && it.isVisibleToUser }
 
             val visible = awaitMatching("favorite topic") { node ->
-                node.isVisibleToUser && favorites.items.any { it.entry.key.kind == PageKind.Topic && node.matches(it.entry.title) }
+                node.isVisibleToUser && !Rect().also(node::getBoundsInScreen).isEmpty &&
+                    favorites.items.any { it.entry.key.kind == PageKind.Topic && node.matches(it.entry.title) }
             }
             val item = favorites.items.first { visible.matches(it.entry.title) }
             val id = requireNotNull(topicId(item.entry.key.url))
@@ -119,24 +118,21 @@ class ReaderLiveTest {
             val post = posts[3].id().removePrefix("post-main-")
             val where = Site.link(actual.url, actual.url)!!.newBuilder().fragment("entry$post").build().toString()
             app.history.put(TopicVisit(account.id, id, item.entry.title, where, System.currentTimeMillis()))
-            click(item.entry.title)
+            tapVisibleLabel(item.entry.title)
             await("Действия с сообщением")
-            withTimeout(12_000) { while (visibleTopicPost() != post) delay(200) }
+            awaitPostAtTop(post)
             Log.i("ForumControls", "Favorite card opened saved post $post with the default opening behavior")
             click("Назад")
             awaitSelectedTab("Избранное")
             click("Настройки")
-            val settingsVisible = findMatching(4) { it.matches("К первому сообщению") && it.isVisibleToUser }
-            if (settingsVisible == null) {
-                awaitSelectedTab("Настройки")
-                tapWebAction("Открывать темы из избранного")
-            }
-            click("К первому сообщению")
+            awaitSelectedTab("Настройки")
+            tapVisibleLabel("Открывать темы из избранного")
+            tapVisibleLabel("К первому сообщению")
             withTimeout(5_000) { app.preferences.favoriteOpening().first { it == FavoriteOpening.First } }
             click("Избранное")
-            click(item.entry.title)
+            tapVisibleLabel(item.entry.title)
             await("Действия с сообщением")
-            withTimeout(12_000) { while (visibleTopicPost() != first) delay(200) }
+            awaitPostAtTop(first)
             Log.i("ForumControls", "Favorite card honored the explicit first-post setting")
         } finally {
             app.preferences.writeFavoriteOpening(previousChoice)
@@ -144,6 +140,16 @@ class ReaderLiveTest {
                 if (previous == null) app.history.remove(account.id, id) else app.history.put(requireNotNull(previous))
             }
         }
+    }
+
+    private suspend fun awaitPostAtTop(id: String) {
+        var top = "null"
+        repeat(40) {
+            top = evaluateTopic("document.getElementById('entry$id')?.getBoundingClientRect().top ?? null")
+            if (top.toDoubleOrNull()?.let { it in -3.0..18.0 } == true) return
+            delay(200)
+        }
+        error("Post $id was not at the top: offset=$top, first visible=#{visibleTopicPost()}")
     }
 
     @Test fun opensAuthorProfilesFromLiveTopic(): Unit = runBlocking {
@@ -186,11 +192,11 @@ class ReaderLiveTest {
             screenshot.recycle()
         }
 
-        tapWebAction(avatarLabel)
+        tapVisibleLabel(avatarLabel)
         await("Действия с профилем")
         await(nick)
         back()
-        tapWebAction(nick)
+        tapVisibleLabel(nick)
         await("Действия с профилем")
         await(nick)
         Log.i("PostAuthor", "The real avatar and nick opened the same profile. Reputation: $reputation")
@@ -198,7 +204,7 @@ class ReaderLiveTest {
         val expected = (app.forumPages(account).refresh(reputationPage(member)) as RefreshResult.Content).value as Page.Reputation
         val first = expected.items.first()
         back()
-        tapWebAction(reputationLabel)
+        tapVisibleLabel(reputationLabel)
         await("Получена")
         await(expected.title)
         await(first.user?.title ?: first.date)
@@ -373,7 +379,7 @@ class ReaderLiveTest {
         click("Отмена")
         back()
         await("Вложения")
-        tapWebAction("Действия с сообщением")
+        tapVisibleLabel("Действия с сообщением")
         await("Ссылка на сообщение")
         await("Заметка")
         click("Цитата")
@@ -618,7 +624,7 @@ class ReaderLiveTest {
         shellOutput("input swipe ${rect.centerX()} $start ${rect.centerX()} $end 420")
     }
 
-    private fun tapWebAction(label: String) {
+    private fun tapVisibleLabel(label: String) {
         val node = awaitMatching(label) { it.matches(label) && it.isVisibleToUser }
         val bounds = Rect().also(node::getBoundsInScreen)
         check(!bounds.isEmpty) { "The web action is outside the viewport" }
