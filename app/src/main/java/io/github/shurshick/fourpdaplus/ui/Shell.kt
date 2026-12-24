@@ -445,6 +445,17 @@ private fun NavController.openPage(key: PageKey) {
     navigate("page/${key.kind}/${Uri.encode(key.url)}")
 }
 
+private fun NavController.closeReader(key: PageKey) {
+    val topic = if (key.kind == PageKind.Topic) topicId(key.url) else null
+    do {
+        val current = currentBackStackEntry?.arguments ?: return
+        if (current.getString("kind") != key.kind.name) return
+        val url = current.getString("url") ?: return
+        if (topic != null && topicId(url) != topic) return
+        if (!popBackStack()) return
+    } while (topic != null)
+}
+
 @Composable
 private fun RemotePage(
     app: FourPdaApp,
@@ -477,7 +488,7 @@ private fun RemotePage(
     }
     PageScreen(
         viewModel(key = "page-${active?.http?.hashCode()}-${key.url}", factory = factory), key, { nav.openPage(it) }, openExternal,
-        back = { nav.popBackStack() },
+        back = { nav.closeReader(key) },
         openAttachments = { nav.navigate("attachments/$it") },
         openFile = { nav.navigate("file/${Uri.encode(it.url.toString())}") },
         resume = { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },

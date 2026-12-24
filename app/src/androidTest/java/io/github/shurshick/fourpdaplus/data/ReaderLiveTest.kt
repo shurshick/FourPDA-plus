@@ -265,6 +265,17 @@ class ReaderLiveTest {
                 while (visibleTopicPost() != target) delay(200)
             }
             Log.i("TopicPosition", "Restored post $target on page 2 from forum history in a fresh activity task")
+            click("Следующая страница")
+            await("#41")
+            back()
+            await("#21")
+            click("Следующая страница")
+            await("#41")
+            click("Следующая страница")
+            await("#61")
+            click("Назад")
+            awaitSelectedTab("История")
+            await(saved.title)
         } finally {
             if (before == null) app.history.remove(account.id, topic) else app.history.put(before)
         }
