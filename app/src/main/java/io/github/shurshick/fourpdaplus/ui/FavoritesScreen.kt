@@ -76,6 +76,7 @@ internal data class FavoritesState(
     val loaded: Boolean = false,
     val cached: Boolean = false,
     val loading: Boolean = false,
+    val background: Boolean = false,
     val updating: Boolean = false,
     val failure: LoadFailure? = null,
     val options: ListingOptions = ListingOptions(),
@@ -93,7 +94,7 @@ internal class FavoritesModel(
 
     fun open() {
         if (opened) {
-            refresh()
+            load(state.value.options, append = false, background = true)
             return
         }
         opened = true
@@ -107,7 +108,7 @@ internal class FavoritesModel(
                 else it.copy(loading = false, loaded = true, cached = true, items = saved.second.items,
                     options = saved.first, next = saved.second.next)
             }
-            refresh()
+            load(state.value.options, append = false, background = saved != null)
         }
     }
 
@@ -138,11 +139,11 @@ internal class FavoritesModel(
         }
     }
 
-    private fun load(options: ListingOptions, append: Boolean, all: Boolean = false) {
+    private fun load(options: ListingOptions, append: Boolean, all: Boolean = false, background: Boolean = false) {
         val old = state.value
         if (old.loading || old.updating) return
         val initial = if (append) old.next ?: return else options.apply(favoritesUrl)
-        mutable.value = old.copy(loading = true, failure = null)
+        mutable.value = old.copy(loading = true, background = background, failure = null)
         viewModelScope.launch {
             try {
                 val seenUrls = mutableSetOf<HttpUrl>()
@@ -214,7 +215,7 @@ internal fun FavoritesScreen(
             Failure(error, state.cached, { model.refresh() }) { openExternal(favoritesUrl.toString()) }
         }
         PullToRefreshBox(
-            isRefreshing = busy, onRefresh = { model.refresh() },
+            isRefreshing = state.updating || (state.loading && !state.background), onRefresh = { model.refresh() },
             modifier = Modifier.fillMaxSize().semantics {
                 customActions = listOf(CustomAccessibilityAction("Обновить") { model.refresh(); true })
             },

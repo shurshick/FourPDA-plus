@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 internal data class PageState(
     val value: Page? = null,
     val loading: Boolean = true,
+    val manualRefresh: Boolean = false,
     val fromCache: Boolean = false,
     val failure: LoadFailure? = null,
     val resolvedUrl: String? = null,
@@ -137,7 +138,7 @@ internal class PageViewModel(
     fun refresh() {
         if (mutableState.value.loading || mutableState.value.qmsSending) return
         polling?.cancel()
-        mutableState.update { it.copy(loading = true, failure = null) }
+        mutableState.update { it.copy(loading = true, manualRefresh = true, failure = null) }
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch { fetch() }
     }
@@ -209,7 +210,7 @@ internal class PageViewModel(
                 Log.d("FourPda", "${key.kind} response ${result.responseMillis} ms")
                 mutableState.value = mutableState.value.copy(
                     result.value,
-                    loading = false,
+                    loading = false, manualRefresh = false,
                     fromCache = false,
                     failure = if (result.saved) null else LoadFailure(FailureReason.Storage, 0),
                     resolvedUrl = result.url,
@@ -218,7 +219,7 @@ internal class PageViewModel(
             }
             is RefreshResult.Failed -> {
                 Log.d("FourPda", "${key.kind} ${result.failure}")
-                mutableState.update { it.copy(loading = false, failure = result.failure) }
+                mutableState.update { it.copy(loading = false, manualRefresh = false, failure = result.failure) }
             }
         }
     }

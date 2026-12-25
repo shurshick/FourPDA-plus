@@ -126,6 +126,7 @@ class ReaderLiveTest {
             Log.i("ForumControls", "Favorite card opened saved post $post with the default opening behavior")
             click("Назад")
             awaitSelectedTab("Избранное")
+            instrument.uiAutomation.waitForIdle(400, 8000)
             click("Настройки")
             awaitSelectedTab("Настройки")
             tapVisibleLabel("Открывать темы из избранного")

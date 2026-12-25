@@ -402,7 +402,7 @@ internal fun PageScreen(
                             val target = Site.link(key.url, href)?.let(Site::destination)
                             if (target == null) openExternal(href) else navigate(target)
                         }, Modifier.weight(1f).fillMaxWidth(), showTitle = false, followLatest = state.qmsSent,
-                        refreshing = state.loading, onRefresh = if (state.qmsSending) null else viewModel::refresh,
+                        refreshing = state.manualRefresh, onRefresh = if (state.qmsSending) null else viewModel::refresh,
                         onReady = onReaderReady,
                     )
                     if (content.canReply) {
@@ -464,7 +464,7 @@ internal fun PageScreen(
                         showTitle = false,
                         topicUrl = state.resolvedUrl.takeIf { topic != null },
                         onVisiblePost = viewModel::rememberPost,
-                        refreshing = state.loading, onRefresh = viewModel::refresh,
+                        refreshing = state.manualRefresh, onRefresh = viewModel::refresh,
                         onReady = onReaderReady,
                     )
                     if (content.pager != null) PageNavigation(content.pager, navigate, showEnds = topic != null)
@@ -491,7 +491,7 @@ internal fun PageScreen(
             Column(Modifier.weight(1f), content = body)
         } else {
             PullToRefreshBox(
-                isRefreshing = state.loading && state.value != null, onRefresh = viewModel::refresh,
+                isRefreshing = state.manualRefresh && state.value != null, onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f).fillMaxWidth().semantics {
                     customActions = listOf(CustomAccessibilityAction("Обновить") { viewModel.refresh(); true })
                 },
