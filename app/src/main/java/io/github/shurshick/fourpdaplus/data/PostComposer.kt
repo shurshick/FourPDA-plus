@@ -20,8 +20,16 @@ import org.jsoup.nodes.TextNode
 
 internal enum class PostMode { Reply, Quote, Edit, NewTopic }
 
-internal data class ComposerTarget(val mode: PostMode, val forum: String, val topic: String?, val post: String?) {
+internal data class ComposerTarget(val mode: PostMode, val forum: String, val topic: String?, val post: String?, val nick: String? = null) {
     val draftKey = "${mode.name}/$forum/${topic.orEmpty()}/${post.orEmpty()}"
+}
+
+internal fun addressedReply(body: String, nickname: String): String {
+    val name = nickname.replace(Regex("""[\[\]\r\n]"""), "").trim()
+    if (name.isBlank()) return body
+    val address = "[b]$name[/b], "
+    if (body.trimEnd().endsWith(address.trimEnd())) return body
+    return body + (if (body.isEmpty() || body.endsWith('\n')) "" else "\n") + address
 }
 
 internal data class PostForm(

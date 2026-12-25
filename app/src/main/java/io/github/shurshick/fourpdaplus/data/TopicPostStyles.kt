@@ -74,10 +74,10 @@ a.post-menu:focus-visible { outline-offset: -3px }
 .post-text details { border: 1px solid var(--post-line) }
 .post-text summary { font-weight: 650 }
 .post-text pre { overflow-x: auto; white-space: pre-wrap }
-.post-actions { display: flex; justify-content: flex-end; padding: 0 5px; border-top: 1px solid var(--post-line) }
+.post-actions { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0 3px; border-top: 1px solid var(--post-line) }
 .post-actions a {
-  display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
-  font-size: .85rem; font-weight: 650; text-decoration: none; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; flex: 1 0 auto; min-height: 44px; padding: 0 5px;
+  font-size: .82rem; font-weight: 650; text-decoration: none; border-radius: 6px;
 }
 .post-actions a:active { background: var(--post-header) }
 .post-actions a:focus-visible { outline-offset: -3px }

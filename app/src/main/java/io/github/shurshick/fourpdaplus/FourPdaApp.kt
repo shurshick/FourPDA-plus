@@ -15,6 +15,7 @@ import io.github.shurshick.fourpdaplus.data.ForumCatalog
 import io.github.shurshick.fourpdaplus.data.SiteHttp
 import io.github.shurshick.fourpdaplus.data.pageClient
 import io.github.shurshick.fourpdaplus.data.siteConnection
+import io.github.shurshick.fourpdaplus.data.FourPdaParser
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.NotesBackup
 import io.github.shurshick.fourpdaplus.data.PublicDatabase
@@ -42,7 +43,7 @@ class FourPdaApp : Application() {
     internal val remoteNotes by lazy { RemoteNotes(this, database) }
     internal val pages by lazy { PageRepository(database.pages(), http, history = history) }
     internal fun forumPages(account: ForumAccount) = PageRepository(
-        database.pages(), SiteHttp(pageClient(account.http)), persist = false, history = history, owner = account.id,
+        database.pages(), SiteHttp(pageClient(account.http)), FourPdaParser(account.id), persist = false, history = history, owner = account.id,
         authorized = { auth.account.value?.http == account.http && account.cookies.memberId() == account.id },
     )
     internal val catalog by lazy { ForumCatalog { assets.open("forum_catalog.json") } }

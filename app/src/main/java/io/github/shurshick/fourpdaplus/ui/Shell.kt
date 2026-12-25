@@ -122,6 +122,8 @@ internal fun Shell(
             onIncomingHandled()
         }
     }
+    val qmsDrafts = viewModel<QmsDrafts>()
+    qmsDrafts.selectSession(account)
     var previousAccount by remember { mutableStateOf<ForumAccount?>(null) }
     LaunchedEffect(account) {
         if (previousAccount != null && previousAccount !== account) app.alerts.clearNotifications()
@@ -142,7 +144,7 @@ internal fun Shell(
     val route = current?.destination?.route
     val section = Section.entries.firstOrNull { it.name == route }
     val pageKind = current?.arguments?.getString("kind")
-    val editorRoute = "compose/{mode}/{forum}/{topic}/{post}"
+    val editorRoute = "compose/{mode}/{forum}/{topic}/{post}?nick={nick}"
     val editorOwnBar = route == editorRoute && account != null
     val attachmentsOwnBar = route == "attachments/{topic}" || route == "file/{url}"
     val compactReader = pageKind == PageKind.Topic.name ||
@@ -297,12 +299,15 @@ internal fun Shell(
                         },
                     )
                 }
-                composable(editorRoute) { entry ->
+                composable(editorRoute, arguments = listOf(
+                    navArgument("nick") { type = NavType.StringType; defaultValue = "" },
+                )) { entry ->
                     val activeAccount = account
                     val args = requireNotNull(entry.arguments)
                     val mode = PostMode.valueOf(requireNotNull(args.getString("mode")))
                     val target = ComposerTarget(mode, requireNotNull(args.getString("forum")),
-                        args.getString("topic")?.takeUnless { it == "0" }, args.getString("post")?.takeUnless { it == "0" })
+                        args.getString("topic")?.takeUnless { it == "0" }, args.getString("post")?.takeUnless { it == "0" },
+                        args.getString("nick")?.takeIf { mode == PostMode.Reply })
                     if (activeAccount == null) {
                         Column(Modifier.padding(20.dp)) {
                             Text("Для отправки сообщения войди в 4PDA.")
@@ -416,7 +421,7 @@ internal fun Shell(
                 composable("page/{kind}/{url}") { entry ->
                     val kind = PageKind.valueOf(requireNotNull(entry.arguments?.getString("kind")))
                     val url = requireNotNull(entry.arguments?.getString("url"))
-                    RemotePage(app, PageKey(kind, url), nav, openExternal, account, favorites)
+                    RemotePage(app, PageKey(kind, url), nav, openExternal, account, favorites, qmsDrafts)
                 }
             }
         }
@@ -464,6 +469,7 @@ private fun RemotePage(
     openExternal: (String) -> Unit,
     account: ForumAccount? = null,
     favorites: FavoritesModel? = null,
+    drafts: QmsDrafts? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -478,7 +484,15 @@ private fun RemotePage(
     }
     val active = account?.takeUnless { key.kind in setOf(PageKind.Article, PageKind.Feed, PageKind.Rules) }
     val repository = remember(app, active) { active?.let(app::forumPages) ?: app.pages }
-    val factory = remember(key, repository) { viewModelFactory { initializer { PageViewModel(key, repository) } } }
+    val factory = remember(key, repository, drafts) {
+        viewModelFactory {
+            initializer {
+                if (drafts != null && key.kind == PageKind.Qms && qmsThreadUrl(key.url)) {
+                    PageViewModel(key, repository, drafts.field(key))
+                } else PageViewModel(key, repository)
+            }
+        }
+    }
     var selected by remember { mutableStateOf<String?>(null) }
     var newNote by remember { mutableStateOf<LocalNote?>(null) }
     newNote?.let { note ->
@@ -498,7 +512,7 @@ private fun RemotePage(
         addNote = { newNote = it },
         search = { forum, topic -> nav.navigate("search/${forum ?: "0"}/${topic ?: "0"}") },
         searchAuthor = { author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts") },
-        compose = { target -> nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}") },
+        compose = { target -> nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}?nick=${Uri.encode(target.nick.orEmpty())}") },
         markRead = active?.let { user ->
             { forum, refresh ->
                 if (!markingSection && user.cookies.memberId() == user.id) {

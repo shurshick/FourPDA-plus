@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import io.github.shurshick.fourpdaplus.data.TopicFilter
 import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.ComposerTarget
 import io.github.shurshick.fourpdaplus.data.PostMode
+import io.github.shurshick.fourpdaplus.data.VoteResult
 import io.github.shurshick.fourpdaplus.data.POST_MENU_PARAMETER
 import io.github.shurshick.fourpdaplus.data.POST_QUOTE_PARAMETER
 import io.github.shurshick.fourpdaplus.data.forumHome
@@ -131,6 +133,7 @@ internal fun PageScreen(
     var filters by remember { mutableStateOf(false) }
     var confirmRead by remember { mutableStateOf(false) }
     var topicMenu by remember { mutableStateOf(false) }
+    var vote by remember(viewModel) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var postMenu by rememberSaveable(key.url) { mutableStateOf<String?>(null) }
     var readers by remember { mutableStateOf<List<Entry>?>(null) }
     var pageFiles by remember { mutableStateOf<List<Attachment>?>(null) }
@@ -163,8 +166,11 @@ internal fun PageScreen(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         viewModel.pageSaveMessageShown()
     }
+    var matches by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var renderedHtml by remember { mutableStateOf<String?>(null) }
     val onReaderReady: (WebView?) -> Unit = { view ->
         reader = view
+        renderedHtml = if (view == null) null else page?.html
         if (showFind && query.text.isNotBlank()) view?.findAllAsync(query.text.toString())
     }
     fun closeFind() {
@@ -172,9 +178,21 @@ internal fun PageScreen(
         query.clearText()
         reader?.clearMatches()
     }
+    BackHandler(enabled = showFind) { closeFind() }
     LaunchedEffect(reader, showFind) {
-        if (showFind) snapshotFlow { query.text.toString() }.collect { text ->
-            if (text.isBlank()) reader?.clearMatches() else reader?.findAllAsync(text)
+        matches = null
+        val web = reader ?: return@LaunchedEffect
+        if (!showFind) return@LaunchedEffect
+        web.setFindListener { index, total, done ->
+            if (done && query.text.isNotBlank()) matches = (if (total == 0) 0 else index + 1) to total
+        }
+        try {
+            snapshotFlow { query.text.toString() }.collect { text ->
+                matches = null
+                if (text.isBlank()) web.clearMatches() else web.findAllAsync(text)
+            }
+        } finally {
+            web.setFindListener(null)
         }
     }
     LaunchedEffect(viewModel, chatRoute) {
@@ -187,6 +205,9 @@ internal fun PageScreen(
             } ?: page?.pageNumber?.takeIf(String::isNotBlank)?.let { "Стр. $it" }
             ReaderBar(page?.title ?: chat?.reader?.title ?: if (chatRoute) "Диалог QMS" else "Тема", back, position) {
                 val parent = page?.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
+                if (topic != null && parent != null) IconButton(onClick = {
+                    compose(ComposerTarget(PostMode.Reply, parent, topic, null))
+                }) { Icon(painterResource(R.drawable.ic_reply), "Ответить") }
                 if (topic != null && page != null) IconButton(onClick = {
                     if (showFind) closeFind() else showFind = true
                 }) { Icon(painterResource(R.drawable.ic_search), "Найти на странице") }
@@ -238,7 +259,7 @@ internal fun PageScreen(
                 }
             }
         }
-        if (showFind) ReaderFindBar(query, { reader?.findNext(it) }, ::closeFind)
+        if (showFind) ReaderFindBar(query, matches, { reader?.findNext(it) }, ::closeFind)
         if (state.loading && state.value == null || state.savingPage) LinearProgressIndicator(Modifier.fillMaxWidth())
         val failure = state.failure
         if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
@@ -355,7 +376,14 @@ internal fun PageScreen(
                             val post = action?.queryParameter(POST_MENU_PARAMETER)?.takeIf { (it.toLongOrNull() ?: 0) > 0 }
                             val quote = action?.queryParameter(POST_QUOTE_PARAMETER)?.takeIf { (it.toLongOrNull() ?: 0) > 0 }
                             val parent = content.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
-                            if (topic != null && post != null) {
+                            val author = content.authors[action?.queryParameter("fp_nick")]
+                            val up = action?.queryParameter("fp_up")
+                            val rated = up ?: action?.queryParameter("fp_down")
+                            if (topic != null && parent != null && author != null) {
+                                compose(ComposerTarget(PostMode.Reply, parent, topic, null, author))
+                            } else if (rated != null && rated in content.votable) {
+                                if (!state.voting) vote = rated to (up != null)
+                            } else if (topic != null && post != null) {
                                 postMenu = post
                             } else if (topic != null && quote != null && parent != null) {
                                 compose(ComposerTarget(PostMode.Quote, parent, topic, quote))
@@ -407,9 +435,38 @@ internal fun PageScreen(
             ) { Column(Modifier.fillMaxSize(), content = body) }
         }
     }
+    LaunchedEffect(state.voteResult) {
+        val message = when (state.voteResult) {
+            VoteResult.Accepted -> "Оценка принята"
+            VoteResult.AlreadyVoted -> "Ты уже оценил это сообщение"
+            VoteResult.Unknown -> "4PDA не подтвердил оценку"
+            null -> return@LaunchedEffect
+        }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        viewModel.voteShown()
+    }
+    vote?.let { (id, positive) ->
+        val author = page?.authors?.get(id)
+        if (author != null && id in page.votable) {
+            val label = if (positive) "Хорошо" else "Плохо"
+            AlertDialog(
+                onDismissRequest = { vote = null },
+                title = { Text("Оценить сообщение?") },
+                text = { Text("Автор · $author\n«$label»") },
+                confirmButton = { TextButton(onClick = {
+                    vote = null
+                    viewModel.vote(id, positive)
+                }) { Text("Оценить") } },
+                dismissButton = { TextButton(onClick = { vote = null }) { Text("Отмена") } },
+            )
+        }
+    }
     val post = postMenu
     if (post != null && page != null && topic != null) {
         val parent = page.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
+        LaunchedEffect(viewModel, page, state.loading) {
+            if (post !in page.signaturePosts && state.failure == null) viewModel.loadSignatures(page)
+        }
         val close = { postMenu = null }
         AlertDialog(
             onDismissRequest = close,
@@ -421,7 +478,7 @@ internal fun PageScreen(
                     }
                     MenuAction("Заметка", close) { addNote(topicNote(topic, page.title, post)) }
                     MenuAction("Ссылка на сообщение", close) { topicNote(topic, page.title, post).postPage()?.let(share) }
-                    if (post in page.signaturePosts) MenuAction("Подпись автора", close) {
+                    if (post in page.signaturePosts && renderedHtml == page.html) MenuAction("Подпись автора", close) {
                         reader?.evaluateJavascript(
                             """
                             (() => {

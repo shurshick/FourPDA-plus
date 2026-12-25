@@ -50,6 +50,8 @@ sealed interface Page {
         val readers: List<Entry> = emptyList(),
         val editablePosts: Set<String> = emptySet(),
         val signaturePosts: Set<String> = emptySet(),
+        val authors: Map<String, String> = emptyMap(),
+        val votable: Set<String> = emptySet(),
     ) : Page
 }
 
@@ -59,7 +61,7 @@ internal fun interface PageParser {
 
 private val postFontSize = Regex("""(?:^|;)\s*font-size\s*:\s*(\d{1,2}(?:\.\d+)?)\s*(pt|px)\s*(?=;|$)""", RegexOption.IGNORE_CASE)
 
-internal class FourPdaParser : PageParser {
+internal class FourPdaParser(private val viewer: String? = null) : PageParser {
     override fun parse(key: PageKey, page: HtmlPage): Page? {
         val doc = Jsoup.parse(page.html, page.url)
         return when (key.kind) {
@@ -155,9 +157,13 @@ internal class FourPdaParser : PageParser {
         val editablePosts = mutableSetOf<String>()
         val signaturePosts = mutableSetOf<String>()
         val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url)).build()
-        val forum = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
+        val authors = mutableMapOf<String, String>()
+        val votable = mutableSetOf<String>()
+        val forums = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
             Site.link(doc.location(), it.attr("href"))?.let(Site::destination)?.takeIf { link -> link.kind == PageKind.Forum }
-        }.lastOrNull()
+        }
+        val forum = forums.lastOrNull()
+        val votesAllowed = viewer != null && forums.none { Site.link(it.url, it.url)?.queryParameter("showforum") == "10" }
         for (post in posts) {
             val section = body.appendElement("section").addClass("forum-post")
             val row = post.closest("[data-post]") ?: post.parents().firstOrNull {
@@ -168,7 +174,7 @@ internal class FourPdaParser : PageParser {
             if (id != null) section.attr("id", "entry$id")
             val header = section.appendElement("header").addClass("post-header")
             val metadata = header.appendElement("div").addClass("post-meta")
-            metadata.addPostAuthor(row?.selectFirst(".post_header") ?: row, doc.location())
+            val author = metadata.addPostAuthor(row?.selectFirst(".post_header") ?: row, doc.location())
             val signature = post.children().firstOrNull { it.`is`(".signature, .post_signature") }
                 ?: row?.select(".signature, .post_signature")?.firstOrNull { it.closest(".post_body") == null }
             val message = post.clone()
@@ -225,9 +231,21 @@ internal class FourPdaParser : PageParser {
                 if (id != null) signaturePosts.add(id)
             }
             if (id != null && forum != null) {
-                val quote = topicUrl.newBuilder().addQueryParameter(POST_QUOTE_PARAMETER, id).build()
-                section.appendElement("div").addClass("post-actions")
-                    .appendElement("a").attr("href", quote.toString()).text("Цитировать")
+                val actions = section.appendElement("div").addClass("post-actions")
+                fun action(parameter: String, label: String) {
+                    val link = topicUrl.newBuilder().addQueryParameter(parameter, id).build()
+                    actions.appendElement("a").attr("href", link.toString()).text(label)
+                }
+                if (author.name.isNotBlank()) {
+                    authors[id] = author.name
+                    action("fp_nick", "Ник")
+                    if (votesAllowed && author.member != null && author.member != viewer) {
+                        votable.add(id)
+                        action("fp_down", "Плохо")
+                        action("fp_up", "Хорошо")
+                    }
+                }
+                action(POST_QUOTE_PARAMETER, "Цитировать")
             }
             section.select("img[src]").attr("loading", "lazy")
         }
@@ -252,6 +270,7 @@ internal class FourPdaParser : PageParser {
             }.distinctBy(Entry::key),
             editablePosts = editablePosts,
             signaturePosts = signaturePosts,
+            authors = authors, votable = votable,
         )
     }
 

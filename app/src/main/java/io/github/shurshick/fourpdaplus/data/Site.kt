@@ -125,9 +125,30 @@ internal fun pageClient(connection: OkHttpClient): OkHttpClient = connection.new
         chain.proceed(chain.request())
     }.build()
 
+internal enum class VoteResult { Accepted, AlreadyVoted, Unknown }
+
+internal fun parsePostVote(text: String, positive: Boolean): VoteResult =
+    when (Regex("""ok:\s*([+-]?[01])""").matchEntire(text.trim())?.groupValues?.get(1)?.toInt()) {
+        0 -> VoteResult.AlreadyVoted
+        (if (positive) 1 else -1) -> VoteResult.Accepted
+        else -> VoteResult.Unknown
+    }
+
 internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnection())) {
     suspend fun get(url: String, trace: NetworkTrace? = null): FetchResult =
         exchange(Request.Builder().url(url.toHttpUrl()).tag(NetworkTrace::class.java, trace).build(), client)
+
+    suspend fun vote(post: String, positive: Boolean): VoteResult {
+        if (post.toLongOrNull()?.let { it > 0 } != true) return VoteResult.Unknown
+        val url = forumHome.newBuilder().encodedPath("/forum/zka.php")
+            .addQueryParameter("i", post).addQueryParameter("v", if (positive) "1" else "-1").build()
+        val request = Request.Builder().url(url).header("Cache-Control", "no-store").build()
+        val sender = client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build()
+        return exchange(request, sender, { VoteResult.Unknown }, allowPlain = true) { response, _ ->
+            if (response.body.source().request(512)) VoteResult.Unknown
+            else parsePostVote(response.body.string(), positive)
+        }
+    }
 
     suspend fun desktopTopic(url: String): FetchResult {
         val target = Site.link(url, url)
@@ -181,6 +202,7 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
         request: Request,
         transport: OkHttpClient,
         failed: (LoadFailure) -> T,
+        allowPlain: Boolean = false,
         decode: (Response, () -> Long) -> T,
     ): T = suspendCancellableCoroutine { continuation ->
         val started = System.nanoTime()
@@ -211,6 +233,7 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
                                 FailureReason.Challenge
                             response.code == 403 -> FailureReason.Forbidden
                             !response.isSuccessful -> FailureReason.Http
+                            allowPlain && response.body.contentType()?.subtype == "plain" -> null
                             response.body.contentType()?.subtype !in setOf("html", "xhtml+xml") ->
                                 FailureReason.Unexpected
 

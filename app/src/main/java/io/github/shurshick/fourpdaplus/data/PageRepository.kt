@@ -113,6 +113,11 @@ internal class PageRepository(
         } catch (_: SQLiteException) { }
     }
 
+    suspend fun vote(post: String, positive: Boolean): VoteResult {
+        if (!authorized()) return VoteResult.Unknown
+        return http.vote(post, positive)
+    }
+
     suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String): PageKey? {
         if (!authorized() || key.kind != PageKind.Qms) return null
         return createQmsThread(http, key, recipient, title, text)?.takeIf { authorized() }

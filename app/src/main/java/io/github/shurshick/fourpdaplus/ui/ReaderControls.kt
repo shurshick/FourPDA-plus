@@ -23,6 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -69,17 +73,26 @@ internal fun ReaderBar(
 @Composable
 internal fun ReaderFindBar(
     query: TextFieldState,
+    matches: Pair<Int, Int>?,
     findNext: (Boolean) -> Unit,
     close: () -> Unit,
 ) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         ReaderInput(
-            query, "Найти на странице", Modifier.weight(1f), enabled = true, singleLine = true,
+            query, "Найти на странице", Modifier.weight(1f).focusRequester(focus), enabled = true, singleLine = true,
         )
-        IconButton(onClick = { findNext(false) }, enabled = query.text.isNotBlank()) {
+        matches?.let { (current, total) ->
+            Text(if (total == 0) "Нет" else "$current/$total",
+                Modifier.padding(start = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val canMove = (matches?.second ?: 0) > 1
+        IconButton(onClick = { findNext(false) }, enabled = canMove) {
             Icon(painterResource(R.drawable.ic_chevron_right), "Предыдущее совпадение", Modifier.rotate(180f))
         }
-        IconButton(onClick = { findNext(true) }, enabled = query.text.isNotBlank()) {
+        IconButton(onClick = { findNext(true) }, enabled = canMove) {
             Icon(painterResource(R.drawable.ic_chevron_right), "Следующее совпадение")
         }
         IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_close), "Закрыть поиск") }

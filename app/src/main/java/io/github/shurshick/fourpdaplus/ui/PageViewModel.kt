@@ -8,8 +8,11 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.shurshick.fourpdaplus.data.FailureReason
+import io.github.shurshick.fourpdaplus.data.ForumAccount
 import io.github.shurshick.fourpdaplus.data.LoadFailure
 import io.github.shurshick.fourpdaplus.data.Page
+import io.github.shurshick.fourpdaplus.data.VoteResult
+import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.RefreshResult
@@ -33,6 +36,8 @@ internal data class PageState(
     val failure: LoadFailure? = null,
     val resolvedUrl: String? = null,
 
+    val voting: Boolean = false,
+    val voteResult: VoteResult? = null,
     val qmsSending: Boolean = false,
     val qmsSent: Int = 0,
     val qmsError: String? = null,
@@ -41,12 +46,31 @@ internal data class PageState(
     val pageSaved: Boolean? = null,
 )
 
-internal class PageViewModel(private val key: PageKey, private val repository: PageRepository) : ViewModel() {
+// Shared across navigation entries, kept out of saved state and disk backups.
+internal class QmsDrafts : ViewModel() {
+    private var session: ForumAccount? = null
+    private val fields = mutableMapOf<PageKey, TextFieldState>()
+
+    fun selectSession(active: ForumAccount?) {
+        if (session !== active) {
+            session = active
+            fields.clear()
+        }
+    }
+
+    fun field(key: PageKey): TextFieldState = fields.getOrPut(key) { TextFieldState() }
+}
+
+internal class PageViewModel(
+    private val key: PageKey,
+    private val repository: PageRepository,
+    val qmsDraft: TextFieldState = TextFieldState(),
+) : ViewModel() {
     private val mutableState = MutableStateFlow(PageState())
     val state = mutableState.asStateFlow()
-    val qmsDraft = TextFieldState()
     private var exportPage: Page.Reader? = null
     private var refreshJob: Job? = null
+    private var signaturesChecked: Page.Reader? = null
 
     init {
         refreshJob = viewModelScope.launch {
@@ -105,6 +129,29 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
         refreshJob = viewModelScope.launch { fetch() }
     }
 
+    // Fetch the desktop layout only when someone opens a post menu.
+    suspend fun loadSignatures(page: Page.Reader) {
+        val current = state.value
+        if (current.loading || current.value !== page || signaturesChecked === page) return
+        val enriched = repository.topicSignatures(key, current.resolvedUrl ?: key.url, page)
+        if (state.value.value !== page) return
+        signaturesChecked = enriched
+        if (enriched !== page) mutableState.update { it.copy(value = enriched) }
+    }
+
+    fun vote(post: String, positive: Boolean) {
+        val current = mutableState.value
+        val page = current.value as? Page.Reader ?: return
+        if (key.kind != PageKind.Topic || current.voting || post !in page.votable) return
+        mutableState.update { it.copy(voting = true) }
+        viewModelScope.launch {
+            val result = repository.vote(post, positive)
+            mutableState.update { it.copy(voting = false, voteResult = result) }
+        }
+    }
+
+    fun voteShown() { mutableState.update { it.copy(voteResult = null) } }
+
     fun clearQmsError() {
         if (mutableState.value.qmsError != null) mutableState.update { it.copy(qmsError = null) }
     }
@@ -133,7 +180,7 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
         mutableState.value = current.copy(qmsSending = true, qmsError = null)
         viewModelScope.launch {
             val result = repository.sendQms(key, chat, text)
-            if (result != null) qmsDraft.clearText()
+            if (result != null && qmsDraft.text.toString().trim() == text) qmsDraft.clearText()
             mutableState.update {
                 if (result == null) it.copy(qmsSending = false,
                     qmsError = "4PDA не подтвердил отправку. Обнови диалог перед повтором.")
@@ -153,9 +200,7 @@ internal class PageViewModel(private val key: PageKey, private val repository: P
                     failure = if (result.saved) null else LoadFailure(FailureReason.Storage, 0),
                     resolvedUrl = result.url,
                 )
-                val page = result.value as? Page.Reader ?: return
-                val enriched = repository.topicSignatures(key, result.url, page)
-                if (enriched !== page) mutableState.update { it.copy(value = enriched) }
+                signaturesChecked = null
             }
             is RefreshResult.Failed -> {
                 Log.d("FourPda", "${key.kind} ${result.failure}")

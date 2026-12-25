@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.shurshick.fourpdaplus.data.ComposerTarget
+import io.github.shurshick.fourpdaplus.data.addressedReply
 import io.github.shurshick.fourpdaplus.data.FavoritesFailure
 import io.github.shurshick.fourpdaplus.data.ForumAccount
 import io.github.shurshick.fourpdaplus.data.PageKey
@@ -108,6 +109,7 @@ internal class EditorModel(
             }
             // Form defaults alone never turn a pristine form into a local draft.
             if (!restored) lastSaved = snapshot()
+            target.nick?.let { body.setTextAndPlaceCursorAtEnd(addressedReply(body.text.toString(), it)) }
         } catch (_: FavoritesFailure) {
             mutable.update { it.copy(loading = false, message = "4PDA не открыл форму. Проверь вход, сеть и права.") }
         }

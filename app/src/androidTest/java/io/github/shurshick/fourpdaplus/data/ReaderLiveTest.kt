@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -149,7 +148,7 @@ class ReaderLiveTest {
             if (top.toDoubleOrNull()?.let { it in -3.0..18.0 } == true) return
             delay(200)
         }
-        error("Post $id was not at the top: offset=$top, first visible=#{visibleTopicPost()}")
+        error("Post $id was not at the top: offset=$top, first visible=${visibleTopicPost()}")
     }
 
     @Test fun opensAuthorProfilesFromLiveTopic(): Unit = runBlocking {
@@ -316,12 +315,13 @@ class ReaderLiveTest {
             .minBy { it.selectFirst(".post-text")?.text()?.length ?: Int.MAX_VALUE }
         open(key)
         await("Действия с сообщением")
+        evaluateTopic("document.querySelector('#${signed.id()} a.post-menu').click()")
+        await("Подпись автора")
         val selector = "#${signed.id()} > footer.post-signature"
         withTimeout(12_000) {
             while (evaluateTopic("Boolean(document.querySelector('$selector'))") != "true") delay(200)
         }
         check(evaluateTopic("getComputedStyle(document.querySelector('$selector')).display") == "\"none\"")
-        evaluateTopic("document.querySelector('#${signed.id()} a.post-menu').click()")
         click("Подпись автора")
         awaitMatching("expanded signature") { it.matches("Подпись автора") && it.isVisibleToUser }
         check(evaluateTopic("document.querySelector('$selector details').open") == "true")
@@ -337,6 +337,7 @@ class ReaderLiveTest {
             )) {
                 app.preferences.writeTheme(choice)
                 open(topic)
+                awaitMatching("page 2 title") { it.text?.toString()?.startsWith("Стр. 2 /") == true }
                 await("#21")
                 await("Действия с сообщением")
                 if (args.getString("topicScreenshots") == "true") captureTopicTheme(choice, header)
@@ -398,6 +399,12 @@ class ReaderLiveTest {
         await("Заметка")
         click("Закрыть")
         evaluateTopic("document.querySelector('.post-actions a').scrollIntoView({block: 'center'})")
+        tapVisibleLabel("Плохо")
+        await("Оценить сообщение?")
+        click("Отмена")
+        tapVisibleLabel("Хорошо")
+        await("Оценить сообщение?")
+        click("Отмена")
         tapVisibleLabel("Цитировать")
         await("Ответ в теме")
         awaitMatching("filled quote") { isEditor(it) && it.text.toString().contains("[quote") }
@@ -455,6 +462,16 @@ class ReaderLiveTest {
             await("Ответить")
             val updated = requireNotNull(app.drafts.get(account.id, draftKey))
             check(updated.body == saved.body && updated.attachmentUri == null)
+            evaluateTopic("document.querySelector('.post-actions a[href*=fp_nick]').scrollIntoView({block:'center'})")
+            tapVisibleLabel("Ник")
+            awaitMatching("address after saved draft") {
+                isEditor(it) && it.text.toString().startsWith(expectedBody + "\n[b]") && it.text.toString().endsWith("[/b], ")
+            }
+            click("Меню редактора")
+            click("Сохранить черновик")
+            await("Ответить")
+            val addressed = requireNotNull(app.drafts.get(account.id, draftKey))
+            check(addressed.body.startsWith(expectedBody + "\n[b]"))
         } finally {
             app.drafts.remove(account.id, draftKey)
             resolver.delete(file, null, null)
@@ -502,6 +519,16 @@ class ReaderLiveTest {
         val repo = app.forumPages(account)
         val dialogs = (repo.refresh(qmsPage(member)) as RefreshResult.Content).value as Page.Listing
         val key = dialogs.entries.single { it.title == subject }.key
+        val drafts = io.github.shurshick.fourpdaplus.ui.QmsDrafts()
+        drafts.selectSession(account)
+        val local = drafts.field(key)
+        local.edit { append("private") }
+        check(drafts.field(qmsPage("1", "1")).text.isEmpty())
+        drafts.selectSession(account)
+        check(drafts.field(key) === local)
+        drafts.selectSession(null)
+        drafts.selectSession(account)
+        check(drafts.field(key).text.isEmpty())
         val before = (repo.refresh(key) as RefreshResult.Content).value as Page.QmsChat
         check(before.canReply && before.messages.isNotEmpty())
         open(key)
@@ -511,21 +538,35 @@ class ReaderLiveTest {
         check(!await("Отправить").isEnabled)
         check(field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         awaitMatching("focused QMS editor") { isEditor(it) && it.isFocused }
-        instrument.sendStringSync("Local draft")
-        awaitMatching("QMS draft") { isEditor(it) && it.text?.toString() == "Local draft" }
+        setEditorText("Local draft")
+        awaitMatching("QMS draft") { isEditor(it) && it.refresh() && it.text?.toString() == "Local draft" }
         awaitMatching("send available") { it.matches("Отправить") && it.isEnabled }
+        fun responses() = shellOutput("logcat -d --pid=${android.os.Process.myPid()} -s FourPda:D")
+            .lineSequence().count { "Qms response" in it }
+        val count = responses()
         evaluateTopic("window.scrollTo(0,0)")
         swipeReaderDown()
+        withTimeout(15_000) { while (responses() <= count) delay(200) }
         awaitMatching("composer enabled again") { it.matches("Отправить") && it.isEnabled }
-        val draft = awaitMatching("draft after refresh") { isEditor(it) && it.text?.toString() == "Local draft" }
-        check(draft.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_MOVE_END)
-        repeat("Local draft".length) { instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL) }
+        awaitMatching("draft after refresh") { isEditor(it) && it.text?.toString() == "Local draft" }
+        click("Назад")
+        await("Форум")
+        open(key)
+        await("Меню диалога")
+        val restored = awaitMatching("draft after closing dialog") {
+            isEditor(it) && it.refresh() && it.text?.toString() == "Local draft"
+        }
+        check(restored.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        setEditorText("")
+        awaitMatching("cleared QMS field") { isEditor(it) && it.refresh() && it.text.isNullOrEmpty() }
         awaitMatching("send unavailable") { it.matches("Отправить") && !it.isEnabled }
         click("Меню диалога")
         await("Профиль собеседника")
         click("Найти на странице")
         await("Закрыть поиск")
+        awaitMatching("focused search") { isEditor(it) && it.isFocused }
+        setEditorText("zzzznomatch98765")
+        await("Нет")
         click("Закрыть поиск")
         click("Меню диалога")
         click("К последним сообщениям")
@@ -661,6 +702,14 @@ class ReaderLiveTest {
             while (node != null && !node.isClickable) node = node.parent
             node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         }) { "Unable to open $label" }
+    }
+
+    private fun setEditorText(text: String) {
+        instrument.waitForIdleSync()
+        val editor = awaitMatching("active input") { isEditor(it) && it.refresh() && it.isFocused }
+        check(editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }))
     }
 
     private fun isEditor(node: AccessibilityNodeInfo): Boolean =

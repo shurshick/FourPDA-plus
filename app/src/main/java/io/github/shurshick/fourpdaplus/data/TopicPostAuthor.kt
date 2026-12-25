@@ -7,7 +7,9 @@ private val avatarFolder = "https://s.4pda.to/forum/".toHttpUrl()
 private val avatarSegment = Regex("""[\p{L}\p{N}_-][\p{L}\p{N}_. -]*""")
 private val reputationNumber = Regex("""[+\-−]?\d+(?:[ \u00a0\u202f]\d{3})*""")
 
-internal fun Element.addPostAuthor(source: Element?, base: String) {
+internal data class PostAuthor(val name: String, val member: String?)
+
+internal fun Element.addPostAuthor(source: Element?, base: String): PostAuthor {
     val author = source?.selectFirst(".post_nick")
     val name = author?.postAuthorName().orEmpty()
     val member = author?.select("a[href]")?.firstNotNullOfOrNull { anchor ->
@@ -59,6 +61,7 @@ internal fun Element.addPostAuthor(source: Element?, base: String) {
         number?.let { byline.appendElement("span").text(it) }
     }
     appendChild(details)
+    return PostAuthor(name, member)
 }
 
 private fun topicAvatar(reference: String): String? {

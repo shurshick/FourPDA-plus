@@ -8,6 +8,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TopicReaderTest {
+    @Test fun addressedReplyPreservesDraftAndAvoidsRepeatedSalutation() {
+        val message = addressedReply("Черновик", "Вася")
+        assertEquals("Черновик\n[b]Вася[/b], ", message)
+        assertEquals(message, addressedReply(message, "Вася"))
+        assertEquals("[b]ab[/b], ", addressedReply("", "a[]\nb"))
+        assertEquals("Черновик", addressedReply("Черновик", "[]"))
+    }
+
+    @Test fun acceptsOnlyExplicitVoteConfirmationInExpectedDirection() {
+        assertEquals(VoteResult.Accepted, parsePostVote("ok: +1", true))
+        assertEquals(VoteResult.Accepted, parsePostVote("ok:-1\n", false))
+        assertEquals(VoteResult.AlreadyVoted, parsePostVote("ok: 0", false))
+        for (invalid in listOf("ok: -1", "ok: 10", "error", "<html>ok: 1</html>")) {
+            assertEquals(VoteResult.Unknown, parsePostVote(invalid, true))
+        }
+    }
+
+    @Test fun limitsVotesToOtherAuthorsOutsideRestrictedForum() {
+        val key = PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=17")
+        fun page(viewer: String?, forum: String = "12"): Page.Reader {
+            val html = """
+                <title>Тема</title><div id="navstrip"><a href="?showforum=$forum">Форум</a></div>
+                <div data-post="9"><div class="post_nick"><a href="?showuser=22">Участник</a></div>
+                <div class="post_body">Пост</div></div>
+            """
+            return FourPdaParser(viewer).parse(key, HtmlPage(key.url, html, 0)) as Page.Reader
+        }
+        val other = page("21")
+        assertEquals(setOf("9"), other.votable)
+        assertEquals("Участник", other.authors["9"])
+        assertEquals(listOf("Ник", "Плохо", "Хорошо", "Цитировать"), Jsoup.parse(other.html).select(".post-actions a").eachText())
+        for (blocked in listOf(page(null), page("22"), page("21", "10"))) {
+            assertTrue(blocked.votable.isEmpty())
+            assertEquals(listOf("Ник", "Цитировать"), Jsoup.parse(blocked.html).select(".post-actions a").eachText())
+        }
+    }
+
 
     @Test fun exportsReadableTopicWithoutAppMenusOrAutomaticNetworkRequests() {
         val key = PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=17&st=20&view=findpost&p=5")
