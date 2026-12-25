@@ -54,6 +54,7 @@ class ReaderLiveTest {
             it.isScrollable && it.isVisibleToUser && it.packageName?.toString() == app.packageName
         }) { "The news list did not render" }
         val newsBefore = requireNotNull(app.pages.cached(Site.allNews)).storedAt
+        instrument.uiAutomation.waitForIdle(400, 8000)
         swipeDown(newsList)
         withTimeout(12_000) {
             while ((app.pages.cached(Site.allNews)?.storedAt ?: 0) <= newsBefore) delay(200)
@@ -127,7 +128,7 @@ class ReaderLiveTest {
             click("Назад")
             awaitSelectedTab("Избранное")
             instrument.uiAutomation.waitForIdle(400, 8000)
-            click("Настройки")
+            tapVisibleLabel("Настройки")
             awaitSelectedTab("Настройки")
             tapVisibleLabel("Открывать темы из избранного")
             tapVisibleLabel("К первому сообщению")

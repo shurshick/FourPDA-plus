@@ -184,6 +184,14 @@ internal fun PageScreen(
     }
     var matches by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var renderedHtml by remember { mutableStateOf<String?>(null) }
+    var jumpToComments by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(jumpToComments, renderedHtml, page?.html, reader) {
+        val view = reader ?: return@LaunchedEffect
+        if (jumpToComments && renderedHtml != null && renderedHtml == page?.html) {
+            view.evaluateJavascript("document.getElementById('comments')?.scrollIntoView()", null)
+            jumpToComments = false
+        }
+    }
     val onReaderReady: (WebView?) -> Unit = { view ->
         reader = view
         renderedHtml = if (view == null) null else page?.html
@@ -412,7 +420,7 @@ internal fun PageScreen(
                 is Page.Reader -> {
                     if (topic == null) ReaderBar(content.title, back) {
                         if (content.comments > 0) TextButton(onClick = {
-                            reader?.evaluateJavascript("document.getElementById('comments')?.scrollIntoView()", null)
+                            jumpToComments = true
                         }) {
                             Icon(painterResource(R.drawable.ic_chat), "Комментарии", Modifier.size(18.dp))
                             Text(content.comments.toString(), Modifier.padding(start = 4.dp))
