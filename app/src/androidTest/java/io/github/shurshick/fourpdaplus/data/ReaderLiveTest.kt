@@ -129,7 +129,7 @@ class ReaderLiveTest {
             awaitSelectedTab("Избранное")
             instrument.uiAutomation.waitForIdle(400, 8000)
             tapVisibleLabel("Настройки")
-            awaitSelectedTab("Настройки")
+            await("Открывать темы из избранного")
             tapVisibleLabel("Открывать темы из избранного")
             tapVisibleLabel("К первому сообщению")
             withTimeout(5_000) { app.preferences.favoriteOpening().first { it == FavoriteOpening.First } }
