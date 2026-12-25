@@ -22,6 +22,8 @@ import io.github.shurshick.fourpdaplus.data.writeReaderExport
 import java.io.IOException
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,8 +124,19 @@ internal class PageViewModel(
         viewModelScope.launch { repository.rememberPost(key, url, post, viewedAt) }
     }
 
+    private var polling: Job? = null
+
+    suspend fun pollChat() = coroutineScope {
+        val current = state.value
+        if (current.value !is Page.QmsChat || current.loading || current.qmsSending ||
+            current.failure != null || polling?.isActive == true) return@coroutineScope
+        polling = coroutineContext.job
+        fetch()
+    }
+
     fun refresh() {
         if (mutableState.value.loading || mutableState.value.qmsSending) return
+        polling?.cancel()
         mutableState.update { it.copy(loading = true, failure = null) }
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch { fetch() }
@@ -177,6 +190,7 @@ internal class PageViewModel(
         val chat = current.value as? Page.QmsChat ?: return
         val text = qmsDraft.text.toString().trim()
         if (current.loading || current.qmsSending || text.isEmpty()) return
+        polling?.cancel()
         mutableState.value = current.copy(qmsSending = true, qmsError = null)
         viewModelScope.launch {
             val result = repository.sendQms(key, chat, text)

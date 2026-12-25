@@ -25,6 +25,10 @@
                 <data android:host="4pda.to" />
                 <data android:host="www.4pda.to" />
                 <data android:pathPrefix="/forum/" />
+                <data android:pathPrefix="/devdb/" />
+                <data android:pathPrefix="/reviews/" />
+                <data android:pathPrefix="/articles/" />
+                <data android:pathPrefix="/tag/" />
             </intent-filter>
         </activity>
     </application>

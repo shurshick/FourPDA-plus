@@ -83,7 +83,7 @@ class MiHomeDownloadLiveTest {
                 var count = 0
                 while (zip.nextEntry != null) {
                     // Reading each entry to EOF makes ZipInputStream verify its CRC.
-                    while (zip.read(buffer) >= 0) Unit
+                    while (zip.read(buffer) >= 0) { /* drain */ }
                     count++
                 }
                 count

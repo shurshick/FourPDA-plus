@@ -12,11 +12,14 @@ android {
         applicationId = namespace
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.18.0-dev"
+        versionCode = 22
+        versionName = "0.19.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

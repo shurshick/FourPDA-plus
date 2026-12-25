@@ -20,6 +20,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import io.github.shurshick.fourpdaplus.FourPdaApp
 import io.github.shurshick.fourpdaplus.MainActivity
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import io.github.shurshick.fourpdaplus.preferences
 import io.github.shurshick.fourpdaplus.ui.ThemeChoice
 import io.github.shurshick.fourpdaplus.ui.FavoriteOpening
@@ -117,6 +119,7 @@ class ReaderLiveTest {
             val post = posts[3].id().removePrefix("post-main-")
             val where = Site.link(actual.url, actual.url)!!.newBuilder().fragment("entry$post").build().toString()
             app.history.put(TopicVisit(account.id, id, item.entry.title, where, System.currentTimeMillis()))
+            instrument.uiAutomation.waitForIdle(400, 8000)
             tapVisibleLabel(item.entry.title)
             await("Действия с сообщением")
             awaitPostAtTop(post)
@@ -270,6 +273,7 @@ class ReaderLiveTest {
             await("#21")
             click("Следующая страница")
             await("#41")
+            instrument.uiAutomation.waitForIdle(400, 8000)
             click("Следующая страница")
             await("#61")
             click("Назад")
@@ -428,7 +432,10 @@ class ReaderLiveTest {
 
         try {
             open(key)
-            click("Ответить")
+            await("Ответить")
+            click("Меню темы")
+            click("Быстрый ответ")
+            await("Развернуть редактор")
             val editor = awaitMatching("message editor", ::isEditor)
             check(editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             awaitMatching("focused editor") { isEditor(it) && it.isFocused }
@@ -439,6 +446,9 @@ class ReaderLiveTest {
             withTimeout(8_000) {
                 while (app.drafts.get(account.id, draftKey)?.body != expectedBody) delay(150)
             }
+            click("Развернуть редактор")
+            await("Ответ в теме")
+            awaitMatching("expanded draft") { isEditor(it) && it.text.toString() == expectedBody }
             click("Предпросмотр")
             await("Редактор")
             awaitMatching("rendered preview") { it.text?.toString()?.contains("Bold") == true && it.className != "android.widget.EditText" }
@@ -463,9 +473,10 @@ class ReaderLiveTest {
             val updated = requireNotNull(app.drafts.get(account.id, draftKey))
             check(updated.body == saved.body && updated.attachmentUri == null)
             evaluateTopic("document.querySelector('.post-actions a[href*=fp_nick]').scrollIntoView({block:'center'})")
-            tapVisibleLabel("Ник")
+            evaluateTopic("document.querySelector('.post-actions a[href*=fp_nick]').click()")
+            await("Ответ в теме")
             awaitMatching("address after saved draft") {
-                isEditor(it) && it.text.toString().startsWith(expectedBody + "\n[b]") && it.text.toString().endsWith("[/b], ")
+                isEditor(it) && it.refresh() && it.text.toString().startsWith(expectedBody + "\n[b]") && it.text.toString().endsWith("[/b], ")
             }
             click("Меню редактора")
             click("Сохранить черновик")
@@ -540,15 +551,19 @@ class ReaderLiveTest {
         awaitMatching("focused QMS editor") { isEditor(it) && it.isFocused }
         setEditorText("Local draft")
         awaitMatching("QMS draft") { isEditor(it) && it.refresh() && it.text?.toString() == "Local draft" }
-        awaitMatching("send available") { it.matches("Отправить") && it.isEnabled }
+        awaitMatching("send available") { it.matches("Отправить") && it.refresh() && it.isEnabled }
         fun responses() = shellOutput("logcat -d --pid=${android.os.Process.myPid()} -s FourPda:D")
             .lineSequence().count { "Qms response" in it }
         val count = responses()
         evaluateTopic("window.scrollTo(0,0)")
         swipeReaderDown()
         withTimeout(15_000) { while (responses() <= count) delay(200) }
-        awaitMatching("composer enabled again") { it.matches("Отправить") && it.isEnabled }
-        awaitMatching("draft after refresh") { isEditor(it) && it.text?.toString() == "Local draft" }
+        if (app.preferences.data.first()[io.github.shurshick.fourpdaplus.ui.chatInterval] == null) {
+            val refreshed = responses()
+            withTimeout(24_000) { while (responses() <= refreshed) delay(300) }
+        }
+        awaitMatching("composer enabled again") { it.matches("Отправить") && it.refresh() && it.isEnabled }
+        awaitMatching("draft after refresh") { isEditor(it) && it.refresh() && it.text?.toString() == "Local draft" }
         click("Назад")
         await("Форум")
         open(key)
@@ -559,7 +574,7 @@ class ReaderLiveTest {
         check(restored.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         setEditorText("")
         awaitMatching("cleared QMS field") { isEditor(it) && it.refresh() && it.text.isNullOrEmpty() }
-        awaitMatching("send unavailable") { it.matches("Отправить") && !it.isEnabled }
+        awaitMatching("send unavailable") { it.matches("Отправить") && it.refresh() && !it.isEnabled }
         click("Меню диалога")
         await("Профиль собеседника")
         click("Найти на странице")
@@ -654,6 +669,108 @@ class ReaderLiveTest {
     private fun shellOutput(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(instrument.uiAutomation.executeShellCommand(command))
             .bufferedReader().use { it.readText() }
+
+    @Test fun scrollsTopicWithVolumeKeys(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("volume4pda") == "true")
+        val key = booleanPreferencesKey("reading.volumeScroll")
+        val original = app.preferences.data.first()[key]
+        try {
+            app.preferences.edit { it[key] = true }
+            open(PageKey(PageKind.Topic, forumHome.newBuilder().addQueryParameter("showtopic", "1116225")
+                .addQueryParameter("st", "20").build().toString()))
+            await("#21")
+            withTimeout(12_000) {
+                while (true) {
+                    var handled = false
+                    instrument.runOnMainSync {
+                        val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                            .single() as MainActivity
+                        if (activity.volumeReader?.hasWindowFocus() == true) {
+                            handled = activity.onKeyDown(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, android.view.KeyEvent(
+                                android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_DOWN))
+                        }
+                    }
+                    if (handled) break
+                    delay(100)
+                }
+                while (evaluateTopic("window.scrollY > 50") != "true") delay(100)
+            }
+        } finally {
+            app.preferences.edit { if (original == null) it.remove(key) else it[key] = original }
+        }
+    }
+
+    @Test fun browsesDevicesInTabsAndReadsNews(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("devices4pda") == "true")
+        val http = SiteHttp()
+        suspend fun read(key: PageKey): Page {
+            val response = http.get(key.url) as FetchResult.Ok
+            return requireNotNull(FourPdaParser().parse(key, response.page))
+        }
+        for (type in deviceTypes.keys) {
+            val brands = read(PageKey(PageKind.Devices, Site.HOME+"devdb/$type/all")) as Page.Listing
+            check(brands.entries.isNotEmpty())
+            Log.i("DevicesLive", "$type brands: "+brands.entries.size)
+        }
+        val model = PageKey(PageKind.Device, Site.HOME+"devdb/xiaomi_14")
+        val html = (read(model) as Page.Reader).html
+        check(html.contains("Прошивки") && html.contains("Отзывы") && html.contains("showtopic="))
+        val feed = read(PageKey(PageKind.Feed, Site.HOME+"reviews/smartphones/")) as Page.Listing
+        check(feed.next != null)
+        app.startActivity(Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        click("DevDB")
+        click("Смартфоны")
+        fun filter(value: String) {
+            val editor = awaitMatching("catalog search", ::isEditor)
+            check(editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            setEditorText(value)
+        }
+        filter("Xiaomi")
+        clickMatching("Xiaomi") { it.matches("Xiaomi") && !isEditor(it) && it.packageName == app.packageName }
+        awaitMatching("Xiaomi models") { it.text?.toString()?.startsWith("Xiaomi · ") == true }
+        filter("Xiaomi 14")
+        clickMatching("Xiaomi 14") { it.matches("Xiaomi 14") && !isEditor(it) && it.packageName == app.packageName }
+        await("Меню страницы")
+        withTimeout(12_000) {
+            while (evaluateTopic("document.body.innerText.includes('Прошивки')") != "true") delay(200)
+        }
+        withTimeout(12_000) {
+            while (evaluateTopic("Boolean(document.querySelector('.overview a img'))") != "true") delay(150)
+        }
+        evaluateTopic("document.querySelector('.overview a').click()")
+        click("Закрыть фото")
+        click("Меню страницы")
+        click("Вкладки")
+        click("Новая вкладка")
+        click("Настройки")
+        click("Чтение и лента")
+        await("Компактные новости")
+        click("Вкладки")
+        clickMatching("device tab") { it.text?.toString()?.startsWith("Xiaomi 14") == true }
+        await("Меню страницы")
+        withTimeout(12_000) {
+            while (evaluateTopic("document.body.innerText.includes('Прошивки')") != "true") delay(200)
+        }
+        click("Назад")
+        awaitMatching("restored model filter") { isEditor(it) && it.text?.toString() == "Xiaomi 14" }
+        click("Вкладки")
+        click("Закрыть вкладку 2")
+        click("Готово")
+        awaitMatching("filter after tab close") { isEditor(it) && it.text?.toString() == "Xiaomi 14" }
+        open(feed.entries.first().key)
+        await("Комментарии")
+        click("Комментарии")
+        awaitMatching("visible comment") { it.text?.toString() == "Комментарии" && it.isVisibleToUser }
+        check(evaluateTopic("document.querySelectorAll('.news-comment').length").toInt() > 0)
+    }
+
+    @Test fun checksPublishedUpdateWithoutInstalling(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("releaseCheck") == "true")
+        val release = requireNotNull(checkRelease(true))
+        check(release.url.endsWith(".apk") && release.url.startsWith(REPOSITORY_URL))
+        Log.i("ReleaseCheck", "GitHub APK available: "+release.name)
+    }
 
     private fun requireLive() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("reader4pda") == "true")

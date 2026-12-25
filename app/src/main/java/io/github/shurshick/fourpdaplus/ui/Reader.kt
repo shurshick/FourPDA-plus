@@ -7,6 +7,8 @@ import android.webkit.WebViewClient
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,6 +65,9 @@ internal fun Reader(
     val surface = colors.surfaceContainer.toArgb().css()
     val accent = colors.primaryContainer.toArgb().css()
     val accentInk = colors.onPrimaryContainer.toArgb().css()
+    var photo by remember(key) { mutableStateOf<String?>(null) }
+    photo?.let { url -> PhotoViewer(url, { photo = null }, { photo = null; onLink(url) }) }
+    val reading = LocalReading.current
     val chat = key.kind == PageKind.Qms
     val topic = key.kind == PageKind.Topic
     val currentLink by rememberUpdatedState(onLink)
@@ -106,6 +111,20 @@ internal fun Reader(
           background: $accent; color: $accentInk }
         .qms-sent header, .qms-sent a { color: $accentInk }
         """ else ""}
+        .overview { display:flex; gap:12px; align-items:center; margin-bottom:16px }
+        .overview > div { flex:1 }
+        .overview img { width:22%; height:auto }
+        .spec { display:grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap:8px;
+          border-bottom:1px solid $line; padding:6px 0; font-size:.88rem }
+        .spec span, .news-comment small, .user-review small { color:$muted }
+        .spec b { font-weight:550 }
+        .news-comment, .user-review { padding:10px 0; border-top:1px solid $line }
+        .news-comment header { font-size:.9rem; margin-bottom:5px }
+        .news-comment small { float:right }
+        .comment-reply { margin-left:12px; padding-left:10px; border-left:2px solid $line }
+        html { font-size: ${reading.zoom}% }
+        ${if (!reading.avatars) "a.post-avatar {display:none}" else ""}
+        ${if (!reading.images) "img {display:none}" else ""}
         </style></head><body>
         ${if (showTitle) "<h1>${Entities.escape(page.title)}</h1>" else ""}${page.html}
         </body></html>
@@ -152,6 +171,7 @@ internal fun Reader(
             container.setProgressBackgroundColorSchemeColor(colors.surfaceContainerHigh.toArgb())
             container.isRefreshing = refreshing
             val view = container.tag as WebView
+            view.keepScreenOn = reading.keepAwake
             val previous = view.tag as? ReaderDocument
             if (previous != document) {
                 val offset = scroll
@@ -161,11 +181,22 @@ internal fun Reader(
                 view.tag = document
                 view.setBackgroundColor(background)
                 view.setOnScrollChangeListener(null)
+                view.settings.blockNetworkImage = !reading.images
                 view.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
                         view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                             override fun onComplete(requestId: Long) {
                                 if (view.tag !== document) return
+                                view.evaluateJavascript("""
+                                    for (const img of document.images) {
+                                        if (img.closest('a,summary') || !img.src.startsWith('https://')) continue;
+                                        const link = document.createElement('a');
+                                        link.href = img.src;
+                                        link.setAttribute('aria-label', img.alt || 'Открыть изображение');
+                                        img.replaceWith(link);
+                                        link.appendChild(img);
+                                    }
+                                """.trimIndent(), null)
                                 var scrolledAt = 0L
                                 var savedPost = target
                                 val location = document.topicUrl
@@ -205,7 +236,9 @@ internal fun Reader(
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                        if (request.isForMainFrame) currentLink(request.url.toString())
+                        if (!request.isForMainFrame) return true
+                        val link = request.url.toString()
+                        if (previewableImage(link)) photo = link else currentLink(link)
                         return true
                     }
                 }

@@ -63,6 +63,11 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.Surface
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.shurshick.fourpdaplus.FourPdaApp
@@ -97,6 +102,7 @@ internal enum class Section(val title: String, val icon: Int) {
     News("Новости", R.drawable.ic_news),
     Forum("Форум", R.drawable.ic_forum),
     Favorites("Избранное", R.drawable.ic_favorites),
+    Devices("DevDB", R.drawable.category_devices),
     Settings("Настройки", R.drawable.ic_settings),
 }
 
@@ -110,9 +116,36 @@ internal fun Shell(
     incoming: StateFlow<PageKey?>,
     onIncomingHandled: () -> Unit,
 ) {
-    val nav = rememberNavController()
     LaunchedEffect(app) { app.auth.restore() }
     val account by app.auth.account.collectAsStateWithLifecycle()
+    val qmsDrafts = viewModel<QmsDrafts>()
+    qmsDrafts.selectSession(account)
+    var previousAccount by remember { mutableStateOf<ForumAccount?>(null) }
+    LaunchedEffect(account) {
+        if (previousAccount != null && previousAccount !== account) app.alerts.clearNotifications()
+        previousAccount = account
+    }
+    TabHost { initial ->
+        TabContent(app, theme, onTheme, openExternal, incoming, onIncomingHandled, account, qmsDrafts, initial)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TabContent(
+    app: FourPdaApp,
+    theme: ThemeChoice,
+    onTheme: suspend (ThemeChoice) -> Unit,
+    openExternal: (String) -> Unit,
+    incoming: StateFlow<PageKey?>,
+    onIncomingHandled: () -> Unit,
+    account: ForumAccount?,
+    qmsDrafts: QmsDrafts,
+    initial: PageKey?,
+) {
+    val nav = rememberNavController()
+    val tabs = LocalTabs.current
+    LaunchedEffect(nav) { initial?.let { nav.openPage(it) } }
     val openingFlow = remember(app) { app.preferences.favoriteOpening() }
     val favoriteOpening by openingFlow.collectAsStateWithLifecycle(FavoriteOpening.Resume)
     val incomingPage by incoming.collectAsStateWithLifecycle()
@@ -121,13 +154,6 @@ internal fun Shell(
             nav.openPage(it)
             onIncomingHandled()
         }
-    }
-    val qmsDrafts = viewModel<QmsDrafts>()
-    qmsDrafts.selectSession(account)
-    var previousAccount by remember { mutableStateOf<ForumAccount?>(null) }
-    LaunchedEffect(account) {
-        if (previousAccount != null && previousAccount !== account) app.alerts.clearNotifications()
-        previousAccount = account
     }
     val active = account
     val accountHttp = remember(active) { active?.http?.let { SiteHttp(pageClient(it)) } ?: app.http }
@@ -147,7 +173,7 @@ internal fun Shell(
     val editorRoute = "compose/{mode}/{forum}/{topic}/{post}?nick={nick}"
     val editorOwnBar = route == editorRoute && account != null
     val attachmentsOwnBar = route == "attachments/{topic}" || route == "file/{url}"
-    val compactReader = pageKind == PageKind.Topic.name ||
+    val compactReader = pageKind in setOf(PageKind.Topic.name, PageKind.Article.name, PageKind.Device.name, PageKind.Rules.name) ||
         pageKind == PageKind.Qms.name && current?.arguments?.getString("url")?.let(::qmsThreadUrl) == true
     val toolbarTitle = section?.title ?: when (route) {
         "account" -> "Аккаунт 4PDA"
@@ -155,6 +181,8 @@ internal fun Shell(
         "notes?topic={topic}&title={title}" -> "Заметки"
         "history" -> "История форума"
         "offline" -> "Сохранённые страницы"
+        "about" -> "О приложении"
+        "reading" -> "Чтение и лента"
         "diagnostics" -> "Проверка соединения"
         "attachments/{topic}", "file/{url}" -> "Вложения"
         "catalog/{parent}" -> "Форум"
@@ -165,6 +193,9 @@ internal fun Shell(
             else -> "Поиск по форуму"
         }
         else -> when (pageKind) {
+            PageKind.Devices.name -> "DevDB"
+            PageKind.Device.name -> "Устройство"
+            PageKind.Feed.name -> "Новости"
             PageKind.Topic.name -> "Тема"
             PageKind.Forum.name -> "Форум"
             PageKind.Profile.name -> "Профиль"
@@ -180,6 +211,7 @@ internal fun Shell(
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(route, toolbarTitle) { tabs.label(toolbarTitle) }
     var markAll by remember { mutableStateOf(false) }
     var marking by remember { mutableStateOf(false) }
     var forumMenu by remember { mutableStateOf(false) }
@@ -212,7 +244,8 @@ internal fun Shell(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (!compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
-                title = { Text(toolbarTitle, fontWeight = FontWeight.Bold) },
+                title = { Text(toolbarTitle, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
                     if (section == null) IconButton(onClick = { nav.popBackStack() }) {
@@ -220,6 +253,7 @@ internal fun Shell(
                     }
                 },
                 actions = {
+                    TabButton()
                     if (section == Section.News) CategoryMenu { nav.openPage(it) }
                     if (section == Section.Forum) {
                         IconButton(onClick = { nav.navigate("search/0/0") }) {
@@ -270,12 +304,28 @@ internal fun Shell(
                 popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None },
             ) {
                 composable(Section.News.name) { RemotePage(app, Site.allNews, nav, openExternal) }
+                composable(Section.Devices.name) {
+                    LazyColumn {
+                        items(io.github.shurshick.fourpdaplus.data.deviceTypes.keys.toList()) { type ->
+                            val icon = when (type) {
+                                "phones" -> R.drawable.category_phone
+                                "smartwatch" -> R.drawable.category_watch
+                                "ebook" -> R.drawable.ic_news
+                                else -> R.drawable.category_devices
+                            }
+                            CatalogRow(io.github.shurshick.fourpdaplus.data.deviceTypes.getValue(type), "",
+                                leading = { Icon(painterResource(icon), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary) }) {
+                                nav.openPage(PageKey(PageKind.Devices, Site.HOME + "devdb/$type/all"))
+                            }
+                        }
+                    }
+                }
                 composable(Section.Forum.name) {
                     var tab by rememberSaveable { mutableStateOf(ForumTab.Sections) }
-                    val tabs = rememberSaveableStateHolder()
+                    val forumState = rememberSaveableStateHolder()
                     Column(Modifier.fillMaxSize()) {
                         ForumTabs(tab) { tab = it }
-                        tabs.SaveableStateProvider(tab.name) {
+                        forumState.SaveableStateProvider(tab.name) {
                             when (tab) {
                                 ForumTab.Sections -> Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) })
                                 ForumTab.Qms -> RemotePage(app, qmsPage(), nav, openExternal, account, favorites)
@@ -298,6 +348,32 @@ internal fun Shell(
                             }
                         },
                     )
+                }
+                dialog("quick/{forum}/{topic}", dialogProperties = DialogProperties(
+                    usePlatformDefaultWidth = false, dismissOnClickOutside = false, dismissOnBackPress = false,
+                )) { entry ->
+                    val user = account
+                    if (user == null) {
+                        LaunchedEffect(Unit) { nav.popBackStack() }
+                    } else {
+                        val args = requireNotNull(entry.arguments)
+                        val target = ComposerTarget(PostMode.Reply, requireNotNull(args.getString("forum")),
+                            requireNotNull(args.getString("topic")), null)
+                        val factory = viewModelFactory {
+                            initializer { EditorModel(target, user, PostComposer(accountHttp), app.drafts, context.contentResolver) }
+                        }
+                        var full by rememberSaveable { mutableStateOf(false) }
+                        Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                            Surface(Modifier.fillMaxWidth().fillMaxHeight(if (full) 1f else .68f),
+                                shape = if (full) androidx.compose.ui.graphics.RectangleShape else MaterialTheme.shapes.large) {
+                                PostEditorScreen(viewModel(key = "reply-"+user.http.hashCode(), factory = factory),
+                                    { nav.popBackStack() }, expand = if (full) null else ({ full = true })) { page ->
+                                    nav.popBackStack()
+                                    nav.openPage(page)
+                                }
+                            }
+                        }
+                    }
                 }
                 composable(editorRoute, arguments = listOf(
                     navArgument("nick") { type = NavType.StringType; defaultValue = "" },
@@ -356,7 +432,7 @@ internal fun Shell(
                 composable(Section.Settings.name) {
                     PreferencesList(theme, account?.name, { nav.navigate("diagnostics") },
                         { nav.navigate("account") }, { nav.navigate("alerts") }, { nav.navigate("notes") },
-                        { nav.navigate("offline") }, favoriteOpening, { choice ->
+                        { nav.navigate("offline") }, { nav.navigate("reading") }, { nav.navigate("about") }, favoriteOpening, { choice ->
                             scope.launch {
                                 try {
                                     app.preferences.writeFavoriteOpening(choice)
@@ -375,6 +451,13 @@ internal fun Shell(
                         }
                     }
                 }
+                composable("about") {
+                    AboutScreen(openExternal) {
+                        nav.openPage(PageKey(PageKind.Rules, forumHome.newBuilder()
+                            .addQueryParameter("act", "boardrules").build().toString()))
+                    }
+                }
+                composable("reading") { ReadingSettings() }
                 composable("offline") {
                     OfflinePageScreen { href ->
                         val page = Site.link(Site.HOME, href)?.let(Site::destination)
@@ -433,6 +516,10 @@ private fun NavController.openNotes(topic: String, title: String) {
 }
 
 private fun NavController.openPage(key: PageKey) {
+    if (key.kind == PageKind.Devices && key.url == Site.HOME + "devdb/") {
+        navigate(Section.Devices.name) { launchSingleTop = true }
+        return
+    }
     if (key.kind == PageKind.Attachment) {
         navigate("file/${Uri.encode(key.url)}") { launchSingleTop = true }
         return
@@ -482,7 +569,7 @@ private fun RemotePage(
         }
         return
     }
-    val active = account?.takeUnless { key.kind in setOf(PageKind.Article, PageKind.Feed, PageKind.Rules) }
+    val active = account?.takeUnless { key.kind in setOf(PageKind.Article, PageKind.Feed, PageKind.Rules, PageKind.Devices, PageKind.Device) }
     val repository = remember(app, active) { active?.let(app::forumPages) ?: app.pages }
     val factory = remember(key, repository, drafts) {
         viewModelFactory {
@@ -503,6 +590,7 @@ private fun RemotePage(
     PageScreen(
         viewModel(key = "page-${active?.http?.hashCode()}-${key.url}", factory = factory), key, { nav.openPage(it) }, openExternal,
         back = { nav.closeReader(key) },
+        quickReply = active?.let { { forum, topic -> nav.navigate("quick/$forum/$topic") } },
         openAttachments = { nav.navigate("attachments/$it") },
         openFile = { nav.navigate("file/${Uri.encode(it.url.toString())}") },
         resume = { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
@@ -558,6 +646,19 @@ private fun sharePage(context: Context, page: PageKey) {
 }
 
 private val categories = listOf(
+    "Смартфоны" to "tag/smartphones/",
+    "Ноутбуки" to "tag/laptops/",
+    "Аудио" to "tag/audio/",
+    "Компьютеры" to "tag/pc/",
+    "Бытовая техника" to "tag/appliances/",
+    "Обзоры" to "reviews/",
+    "Обзоры смартфонов" to "reviews/smartphones/",
+    "Обзоры планшетов" to "reviews/tablets/",
+    "Обзоры часов" to "reviews/smart-watches/",
+    "Обзоры аксессуаров" to "reviews/accessories/",
+    "Обзоры ноутбуков" to "reviews/laptops/",
+    "Обзоры аудио" to "reviews/audio/",
+    "Игры" to "games/",
     "Статьи" to "articles/",
     "Как пользоваться Android" to "tag/how-to-android/",
     "Как пользоваться iOS" to "tag/how-to-ios/",
@@ -643,6 +744,8 @@ private fun PreferencesList(
     openAlerts: () -> Unit,
     openNotes: () -> Unit,
     openOfflinePages: () -> Unit,
+    openReading: () -> Unit,
+    openAbout: () -> Unit,
     favoriteOpening: FavoriteOpening,
     selectFavoriteOpening: (FavoriteOpening) -> Unit,
     select: (ThemeChoice) -> Unit,
@@ -651,11 +754,13 @@ private fun PreferencesList(
     var chooseFavoriteOpening by rememberSaveable { mutableStateOf(false) }
     LazyColumn {
         item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", action = openAccount) }
+        item { CatalogRow("Чтение и лента", "Текст, изображения и экран", action = openReading) }
         item { CatalogRow("Уведомления", "QMS, упоминания и избранное", action = openAlerts) }
         item { CatalogRow("Заметки", "Синхронизация и копии SQLite", action = openNotes) }
         item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", action = openOfflinePages) }
         item { CatalogRow("Открывать темы из избранного", favoriteOpening.label) { chooseFavoriteOpening = true } }
         item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
+        item { CatalogRow("О приложении", "Обновления, помощь и правила", action = openAbout) }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", action = openDiagnostics) }
     }
     if (chooseFavoriteOpening) AlertDialog(

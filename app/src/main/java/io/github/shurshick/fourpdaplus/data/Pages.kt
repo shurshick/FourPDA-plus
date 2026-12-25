@@ -50,6 +50,7 @@ sealed interface Page {
         val readers: List<Entry> = emptyList(),
         val editablePosts: Set<String> = emptySet(),
         val signaturePosts: Set<String> = emptySet(),
+        val comments: Int = 0,
         val authors: Map<String, String> = emptyMap(),
         val votable: Set<String> = emptySet(),
     ) : Page
@@ -65,6 +66,8 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
     override fun parse(key: PageKey, page: HtmlPage): Page? {
         val doc = Jsoup.parse(page.html, page.url)
         return when (key.kind) {
+            PageKind.Devices -> deviceList(doc)
+            PageKind.Device -> deviceCard(doc)
             PageKind.Feed -> feed(doc)
             PageKind.Article -> article(doc)
             PageKind.Forum -> topics(doc)
@@ -102,7 +105,7 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
         val next = doc.select("a[rel=next], .page-nav a").mapNotNull { anchor ->
             Site.link(doc.location(), anchor.attr("href"))
         }.firstOrNull { it.encodedPath.endsWith("/page/"+(index+1)+"/") || it.encodedPath.endsWith("/page/"+(index+1)) }
-        return Page.Listing("Новости", entries, next?.let { PageKey(PageKind.Feed, it.toString()) })
+        return Page.Listing(doc.title().removeSuffix(" - 4PDA").ifBlank { "Новости" }, entries, next?.let { PageKey(PageKind.Feed, it.toString()) })
     }
 
     private fun article(doc: Document): Page.Reader? {
@@ -111,11 +114,29 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
         val body = container.clone()
         body.select("h1, form, button, iframe").remove()
         val comments = doc.selectFirst(".comment-box .comment-list")
-        if (comments != null && body.selectFirst(".comment-list") == null) {
-            body.appendElement("h2").text("Комментарии")
-            body.appendChild(comments.clone())
+        body.select(".comment-list, .article-meta-comment").remove()
+        val rows = comments?.select("li > div[id^=comment-]").orEmpty()
+        if (comments != null && comments.hasText()) {
+            val section = body.appendElement("section").attr("id", "comments")
+            section.appendElement("h2").text("Комментарии")
+            if (rows.isEmpty()) section.appendChild(comments.clone())
+            for (row in rows) {
+                val text = row.selectFirst(".content") ?: continue
+                val item = section.appendElement("section").addClass("news-comment")
+                val parent = row.parent()?.parent()?.parent()?.takeIf { it.tagName() == "li" }?.selectFirst(".nickname")?.text()
+                if (parent != null) item.addClass("comment-reply")
+                val header = item.appendElement("header")
+                val author = row.selectFirst(".nickname")?.text().orEmpty()
+                val profile = row.selectFirst(".comment-avatar[href]")?.absUrl("href")
+                if (profile != null) header.appendElement("a").attr("href", profile).text(author)
+                else header.appendElement("b").text(author)
+                if (parent != null) header.appendText(" → $parent")
+                header.appendElement("small").text(row.select(".date").text())
+                item.appendChild(text.clone())
+            }
         }
-        return Page.Reader(title, cleanPageHtml(body.html(), doc.location()))
+        body.select("img[src]").attr("loading","lazy")
+        return Page.Reader(title, cleanPageHtml(body.html(), doc.location()), comments = rows.size)
     }
 
     private fun topics(doc: Document): Page.Listing? {

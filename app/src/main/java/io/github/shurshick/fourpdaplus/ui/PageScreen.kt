@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +67,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import coil3.compose.AsyncImage
 import io.github.shurshick.fourpdaplus.R
 import io.github.shurshick.fourpdaplus.data.Entry
@@ -112,9 +118,19 @@ internal fun PageScreen(
     search: (String?, String?) -> Unit,
     searchAuthor: (String, Boolean) -> Unit,
     compose: (ComposerTarget) -> Unit,
+    quickReply: ((String, String) -> Unit)?,
     markRead: ((String, () -> Unit) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tabs = LocalTabs.current
+    val pageTitle = when (val visible = state.value) {
+        is Page.Reader -> visible.title
+        is Page.Listing -> visible.title
+        else -> null
+    }
+    LaunchedEffect(pageTitle) {
+        if (!pageTitle.isNullOrBlank() && key != Site.allNews && key.kind != PageKind.Qms) tabs.label(pageTitle)
+    }
     var newQms by rememberSaveable { mutableStateOf(false) }
     if (newQms) {
         NewQmsDialog(state.qmsSending, state.qmsError, viewModel::createQms) {
@@ -195,10 +211,40 @@ internal fun PageScreen(
             web.setFindListener(null)
         }
     }
+    var intervalDialog by remember { mutableStateOf(false) }
+    if (intervalDialog) ChatIntervalDialog { intervalDialog = false }
+    val owner = LocalLifecycleOwner.current
+    val activity = androidx.activity.compose.LocalActivity.current as? io.github.shurshick.fourpdaplus.MainActivity
+    if (activity != null && reader != null && !showFind && LocalReading.current.volumeScroll &&
+        key.kind in setOf(PageKind.Topic, PageKind.Article, PageKind.Device)) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(reader) {
+            val current = reader
+            activity.volumeReader = current
+            onPauseOrDispose {
+                if (activity.volumeReader === current) activity.volumeReader = null
+            }
+        }
+    }
+    val interval = LocalReading.current.chatInterval
+    if (chat != null && interval > 0) LaunchedEffect(owner, viewModel, interval) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(interval * 1000L)
+                viewModel.pollChat()
+            }
+        }
+    }
     LaunchedEffect(viewModel, chatRoute) {
         if (chatRoute) snapshotFlow { viewModel.qmsDraft.text.toString() }.drop(1).collect { viewModel.clearQmsError() }
     }
     Column(Modifier.fillMaxSize().then(if (chatRoute || showFind) Modifier.imePadding() else Modifier)) {
+        if (key.kind in setOf(PageKind.Article, PageKind.Device, PageKind.Rules) && page == null) {
+            ReaderBar(when (key.kind) {
+                PageKind.Device -> "Устройство"
+                PageKind.Rules -> "Правила форума"
+                else -> "Статья"
+            }, back) {}
+        }
         if (topic != null || chatRoute) {
             val position = page?.pager?.let { pager ->
                 pager.count?.let { "Стр. ${pager.page} / $it" } ?: "Стр. ${pager.page}"
@@ -216,8 +262,12 @@ internal fun PageScreen(
                 }
                 Box {
                     TopicOverflow(false, topicMenu, { topicMenu = it }, description = if (chatRoute) "Меню диалога" else "Меню темы") {
+                        MenuAction("Вкладки", { topicMenu = false }, tabs.show)
                         if (topic != null) {
                             if (page != null) {
+                                if (parent != null && quickReply != null) MenuAction("Быстрый ответ", { topicMenu = false }) {
+                                    quickReply(parent, topic)
+                                }
                                 if (parent != null) MenuAction("Ответить", { topicMenu = false }) {
                                     compose(ComposerTarget(PostMode.Reply, parent, topic, null))
                                 }
@@ -250,6 +300,7 @@ internal fun PageScreen(
                             url?.queryParameter("mid")?.let { member ->
                                 MenuAction("Профиль собеседника", { topicMenu = false }) { navigate(Site.profile(member)) }
                             }
+                            MenuAction("Обновление QMS", { topicMenu = false }) { intervalDialog = true }
                             if (chat != null) MenuAction("К последним сообщениям", { topicMenu = false }) { reader?.pageDown(true) }
                         }
                         if (chat != null) MenuAction("Найти на странице", { topicMenu = false }) {
@@ -265,7 +316,9 @@ internal fun PageScreen(
         if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
         val body: @Composable ColumnScope.() -> Unit = {
             when (val content = state.value) {
-                is Page.Listing -> LazyColumn(Modifier.fillMaxSize()) {
+                is Page.Listing -> if (key.kind == PageKind.Devices) {
+                    DeviceList(content, navigate)
+                } else LazyColumn(Modifier.fillMaxSize()) {
                     if (key.kind != PageKind.Mentions) item {
                         val headingInToolbar = key.kind == PageKind.Mentions ||
                             key.kind == PageKind.Qms && url?.queryParameter("mid") == null
@@ -304,6 +357,7 @@ internal fun PageScreen(
                             var menu by remember { mutableStateOf(false) }
                             EntryRow(entry, actions = {
                                 TopicOverflow(entry.unread, menu, { menu = it }) {
+                                    MenuAction("В новой вкладке", { menu = false }) { tabs.open(entry.key) }
                                     DropdownMenuItem(text = { Text("Первое сообщение") }, onClick = { menu = false; navigate(entry.key) })
                                     entry.firstUnread?.let {
                                         DropdownMenuItem(text = { Text("Новое сообщение") }, onClick = { menu = false; navigate(it) })
@@ -356,17 +410,26 @@ internal fun PageScreen(
                     }
                 }
                 is Page.Reader -> {
-                    if (topic == null) Box {
-                        TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
-                            MenuAction("Найти на странице", { topicMenu = false }) {
-                                if (showFind) closeFind() else showFind = true
+                    if (topic == null) ReaderBar(content.title, back) {
+                        if (content.comments > 0) TextButton(onClick = {
+                            reader?.evaluateJavascript("document.getElementById('comments')?.scrollIntoView()", null)
+                        }) {
+                            Icon(painterResource(R.drawable.ic_chat), "Комментарии", Modifier.size(18.dp))
+                            Text(content.comments.toString(), Modifier.padding(start = 4.dp))
+                        }
+                        Box {
+                            TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
+                                MenuAction("Вкладки", { topicMenu = false }, tabs.show)
+                                MenuAction("Найти на странице", { topicMenu = false }) {
+                                    if (showFind) closeFind() else showFind = true
+                                }
+                                if (key.kind.canExportReader) ExportPageItem(state.savingPage) {
+                                    topicMenu = false
+                                    savePage(content)
+                                }
+                                MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
+                                MenuAction("В браузере", { topicMenu = false }, browser)
                             }
-                            if (key.kind.canExportReader) ExportPageItem(state.savingPage) {
-                                topicMenu = false
-                                savePage(content)
-                            }
-                            MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
-                            MenuAction("В браузере", { topicMenu = false }, browser)
                         }
                     }
                     Reader(
@@ -398,7 +461,7 @@ internal fun PageScreen(
                             }
                         },
                         Modifier.weight(1f).fillMaxWidth(),
-                        showTitle = topic == null,
+                        showTitle = false,
                         topicUrl = state.resolvedUrl.takeIf { topic != null },
                         onVisiblePost = viewModel::rememberPost,
                         refreshing = state.loading, onRefresh = viewModel::refresh,
@@ -576,14 +639,15 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
             Spacer(Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
                 .height(26.dp).width(3.dp).background(colors.primary, MaterialTheme.shapes.small))
         }
-        val compact = item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
+        val news = item.key.kind == PageKind.Article
+        val compact = (news && LocalReading.current.compactNews) || item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
         val verticalPadding = if (compact) 10.dp else 16.dp
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open)
                 .semantics { if (item.unread) stateDescription = "Есть новые сообщения" }
                 .padding(start = 16.dp, end = if (actions == null) 16.dp else 4.dp,
                     top = verticalPadding, bottom = verticalPadding)) {
-                if (item.image != null) {
+                if (item.image != null && !compact && LocalReading.current.images) {
                     AsyncImage(item.image, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
                     Spacer(Modifier.height(10.dp))
                 }
@@ -599,6 +663,10 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                 if (item.summary.isNotBlank()) Text(item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
                     color = foreground, style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+            }
+            if (compact && news && item.image != null && LocalReading.current.images) {
+                AsyncImage(item.image, null, Modifier.padding(top = 12.dp, end = 12.dp).size(72.dp)
+                    .clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
             }
             if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
         }
@@ -676,6 +744,43 @@ internal fun Failure(failure: LoadFailure, cached: Boolean, retry: () -> Unit, b
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = retry) { Text("Повторить") }
             TextButton(onClick = browser) { Text("В браузере") }
+        }
+    }
+}
+
+@Composable
+private fun DeviceList(page: Page.Listing, open: (PageKey) -> Unit) {
+    var query by rememberSaveable(page.title) { mutableStateOf("") }
+    val rows = remember(page, query) {
+        page.entries.filter { it.title.contains(query.trim(), true) || it.summary.contains(query.trim(), true) }
+    }
+    androidx.compose.material3.OutlinedTextField(
+        value = query, onValueChange = { query = it }, singleLine = true,
+        label = { Text(page.title + " · " + rows.size) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+            Icon(painterResource(R.drawable.ic_close), "Очистить")
+        } },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (rows.isEmpty()) item { Text("Ничего не найдено", Modifier.padding(16.dp)) }
+        items(rows, key = { it.key.url }) { item ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open(item.key) }
+                .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.image != null && LocalReading.current.images) {
+                    AsyncImage(item.image, null, Modifier.size(56.dp))
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = MaterialTheme.typography.titleMedium)
+                    if (item.summary.isNotBlank()) Text(item.summary, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(item.metadata, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp))
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }

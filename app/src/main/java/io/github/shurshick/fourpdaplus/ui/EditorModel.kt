@@ -109,7 +109,7 @@ internal class EditorModel(
             }
             // Form defaults alone never turn a pristine form into a local draft.
             if (!restored) lastSaved = snapshot()
-            target.nick?.let { body.setTextAndPlaceCursorAtEnd(addressedReply(body.text.toString(), it)) }
+            if (!restored) target.nick?.let { body.setTextAndPlaceCursorAtEnd(addressedReply(body.text.toString(), it)) }
         } catch (_: FavoritesFailure) {
             mutable.update { it.copy(loading = false, message = "4PDA не открыл форму. Проверь вход, сеть и права.") }
         }
@@ -120,7 +120,7 @@ internal class EditorModel(
             val file = draft.attachmentUri?.let { drafts.openAttachment(it.toUri()) }
             lastSaved = draft
             draftStored = true
-            body.setTextAndPlaceCursorAtEnd(draft.body)
+            body.setTextAndPlaceCursorAtEnd(target.nick?.let { addressedReply(draft.body, it) } ?: draft.body)
             title.setTextAndPlaceCursorAtEnd(draft.title)
             reason.setTextAndPlaceCursorAtEnd(draft.reason)
             mutable.update {

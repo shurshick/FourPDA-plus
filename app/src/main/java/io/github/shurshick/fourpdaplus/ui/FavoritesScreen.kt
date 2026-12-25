@@ -193,6 +193,7 @@ internal fun FavoritesScreen(
     openNotes: (String, String) -> Unit,
     openFavorite: (Favorite) -> Unit,
 ) {
+    val tabs = LocalTabs.current
     if (model == null) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Войди в 4PDA, чтобы открыть сохранённые темы и подписки.")
@@ -248,6 +249,7 @@ internal fun FavoritesScreen(
                     EntryRow(item.entry.copy(summary = summary), actions = {
                         TopicOverflow(item.entry.unread, menu, { menu = it }, enabled = !busy) {
                             if (item.entry.key.kind == PageKind.Topic) {
+                                MenuAction("В новой вкладке", { menu = false }) { tabs.open(item.entry.key) }
                                 MenuAction("Первое сообщение", { menu = false }) { open(item.entry.key) }
                                 MenuAction("Продолжить чтение", { menu = false }) { resume(item.entry.key) }
                             }

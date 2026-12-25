@@ -15,7 +15,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 
 internal val PageKind.canExportReader: Boolean
-    get() = this == PageKind.Topic || this == PageKind.Article || this == PageKind.Rules
+    get() = this == PageKind.Topic || this == PageKind.Article || this == PageKind.Rules || this == PageKind.Device
 
 internal fun readerFileName(page: Page.Reader): String {
     val title = page.title.replace(Regex("""[<>:"/\\|?*\p{C}]"""), " ")

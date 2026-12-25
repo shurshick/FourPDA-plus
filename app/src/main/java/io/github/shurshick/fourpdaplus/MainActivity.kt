@@ -1,6 +1,8 @@
 package io.github.shurshick.fourpdaplus
 
 import android.content.Intent
+import android.view.KeyEvent
+import android.webkit.WebView
 import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,6 +10,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.shurshick.fourpdaplus.ui.LocalReading
+import io.github.shurshick.fourpdaplus.ui.Reading
+import io.github.shurshick.fourpdaplus.ui.readingSettings
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,6 +28,23 @@ import io.github.shurshick.fourpdaplus.ui.themeChoice
 import io.github.shurshick.fourpdaplus.ui.writeTheme
 
 class MainActivity : ComponentActivity() {
+    internal var volumeReader: WebView? = null
+
+    private fun volumeKey(code: Int) = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val view = volumeReader
+        if (volumeKey(keyCode) && view != null && view.isShown && view.hasWindowFocus()) {
+            val direction = if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) 1 else -1
+            view.scrollBy(0, direction * view.height * 4 / 5)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        (volumeKey(keyCode) && volumeReader?.isShown == true) || super.onKeyUp(keyCode, event)
+
     private val incoming = MutableStateFlow<PageKey?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,9 +59,12 @@ class MainActivity : ComponentActivity() {
                 val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0x33000000)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            FourPdaTheme(dark, choice == ThemeChoice.Amoled) {
-                Shell(app, choice, onTheme = { preferences.writeTheme(it) }, openExternal = ::openExternal,
-                    incoming = incoming, onIncomingHandled = { incoming.value = null })
+            val reading by remember { readingSettings() }.collectAsStateWithLifecycle(Reading())
+            CompositionLocalProvider(LocalReading provides reading) {
+                FourPdaTheme(dark, choice == ThemeChoice.Amoled) {
+                    Shell(app, choice, onTheme = { preferences.writeTheme(it) }, openExternal = ::openExternal,
+                        incoming = incoming, onIncomingHandled = { incoming.value = null })
+                }
             }
         }
     }

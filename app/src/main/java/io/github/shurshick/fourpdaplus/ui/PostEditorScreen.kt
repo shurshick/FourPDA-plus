@@ -62,7 +62,7 @@ import io.github.shurshick.fourpdaplus.data.bbCodePreview
 import io.github.shurshick.fourpdaplus.data.forumHome
 
 @Composable
-internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, posted: (PageKey) -> Unit) {
+internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() -> Unit)? = null, posted: (PageKey) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     var preview by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -84,7 +84,8 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, posted: (Pag
     val allowFiles = state.form?.fileField != null || state.restored && state.form == null
     val changedForm = state.form != null && state.file != null && state.form?.fileField == null
     Column(Modifier.fillMaxSize().imePadding()) {
-        ReaderBar(if (preview) "Предпросмотр" else heading, goBack) {
+        ReaderBar(if (preview) "Предпросмотр" else if (expand != null) "Быстрый ответ" else heading, goBack) {
+            if (expand != null) IconButton(onClick = expand) { Icon(painterResource(R.drawable.ic_expand), "Развернуть редактор") }
             if (preview) {
                 TextButton(onClick = { preview = false }) { Text("Редактор") }
             } else {

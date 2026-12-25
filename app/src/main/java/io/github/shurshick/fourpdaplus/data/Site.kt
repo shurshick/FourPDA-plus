@@ -22,7 +22,7 @@ import okhttp3.Response
 internal const val SITE_USER_AGENT = "FourPDA+/0.7 (Android)"
 private const val MAX_PAGE = 4L * 1024 * 1024
 
-enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers, Mentions, Leaders, Reputation, Qms, Favorites, Attachment }
+enum class PageKind { Feed, Article, Forum, Topic, Profile, Rules, Writers, Mentions, Leaders, Reputation, Qms, Favorites, Attachment, Devices, Device }
 
 data class PageKey(val kind: PageKind, val url: String)
 
@@ -57,6 +57,8 @@ object Site {
     fun destination(url: HttpUrl): PageKey? {
         val kind = when {
             !allowed(url) -> return null
+            url.encodedPath.startsWith("/devdb/") -> return deviceDestination(url)
+            Regex("""^/(?:reviews|articles|games|software|tag)(?:/[a-zA-Z0-9_-]+)*/?$""").matches(url.encodedPath) -> PageKind.Feed
             url.encodedPath.startsWith("/forum/dl/post/") &&
                 attachmentLink(url.toString(), url.toString(), "") != null -> PageKind.Attachment
             url.encodedPath == forumHome.encodedPath && url.queryParameter("act").equals("fav", true) &&
