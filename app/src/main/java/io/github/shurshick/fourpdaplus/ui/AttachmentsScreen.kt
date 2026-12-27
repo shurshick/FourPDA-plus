@@ -168,7 +168,7 @@ internal fun AttachmentsScreen(
                         }
                     }
                     if (transfer?.file != file) {
-                        TextButton(enabled = !state.busy, onClick = { download(file) }) { Text("Скачать") }
+                        androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, enabled = !state.busy, onClick = { download(file) }) { Text("Скачать") }
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))

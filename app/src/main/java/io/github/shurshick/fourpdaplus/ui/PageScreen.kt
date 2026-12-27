@@ -783,7 +783,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
     val colors = MaterialTheme.colorScheme
     if (item.key.kind == PageKind.Qms && actions == null) {
         val thread = qmsThreadUrl(item.key.url)
-        Row(Modifier.fillMaxWidth().background(if (item.unread) colors.primaryContainer.copy(alpha = .4f) else colors.surface)
+        Row(Modifier.fillMaxWidth().background(if (item.unread) colors.primary.copy(alpha = .07f) else colors.surface)
             .clickable(role = Role.Button, onClick = open).padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (thread) Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(22.dp),
@@ -804,14 +804,14 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         HorizontalDivider(Modifier.padding(start = if (thread) 48.dp else 62.dp), color = colors.outlineVariant)
         return
     }
-    val background = if (item.unread) colors.primaryContainer.copy(alpha = .64f) else colors.surface
-    val foreground = if (item.unread) colors.onPrimaryContainer else colors.onSurface
+    val background = if (item.unread) colors.primary.copy(alpha = .07f) else colors.surface
+    val foreground = colors.onSurface
     Box(
         Modifier.fillMaxWidth().background(background),
     ) {
         if (item.unread) {
-            Spacer(Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
-                .height(26.dp).width(3.dp).background(colors.primary, MaterialTheme.shapes.small))
+            Spacer(Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 10.dp)
+                .height(16.dp).width(4.dp).background(colors.primary, MaterialTheme.shapes.small))
         }
         val news = item.key.kind == PageKind.Article
         val showImage = LocalReading.current.images && (!news || LocalReading.current.feedImages)
@@ -820,11 +820,6 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         val singleAction = actions == null
         Row(Modifier.fillMaxWidth().then(if (singleAction) Modifier.clickable(role = Role.Button, onClick = open) else Modifier),
             verticalAlignment = if (compact && news) Alignment.CenterVertically else Alignment.Top) {
-            if (compact && news && item.image != null && showImage) {
-                AsyncImage(item.image, null, Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp)
-                    .size(width = 76.dp, height = 58.dp).clip(MaterialTheme.shapes.medium)
-                    .background(colors.surfaceContainerHigh), contentScale = ContentScale.Crop)
-            }
             Column(Modifier.weight(1f).heightIn(min = 48.dp)
                 .then(if (singleAction) Modifier else Modifier.clickable(role = Role.Button, onClick = open))
                 .semantics { if (item.unread) stateDescription = "Есть новые сообщения" }
@@ -835,18 +830,23 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                     Spacer(Modifier.height(10.dp))
                 }
                 val eyebrow = listOf(item.category, if (news) publicationDate(item.metadata) else item.metadata).filter { it.isNotBlank() }.joinToString(" · ")
-                if (eyebrow.isNotBlank()) Text(eyebrow, color = if (item.unread || news) colors.primary else colors.onSurfaceVariant,
+                if (eyebrow.isNotBlank()) Text(eyebrow, color = if (news) colors.primary else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium)
                 Text(
                     item.title,
                     color = foreground,
-                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                    fontWeight = if (item.unread) FontWeight.Bold else FontWeight.Medium,
+                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+                    fontWeight = when { item.unread -> FontWeight.Bold; news -> FontWeight.SemiBold; else -> FontWeight.Medium },
                 )
                 if (item.summary.isNotBlank() && !(compact && news)) Text(
                     item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
-                    color = if (item.unread) foreground else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                     maxLines = if (compact && item.key.kind == PageKind.Topic) 1 else if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+            }
+            if (compact && news && item.image != null && showImage) {
+                AsyncImage(item.image, null, Modifier.padding(end = 16.dp, top = 9.dp, bottom = 9.dp)
+                    .size(width = 82.dp, height = 62.dp).clip(MaterialTheme.shapes.medium)
+                    .background(colors.surfaceContainerHigh), contentScale = ContentScale.Crop)
             }
             if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
         }

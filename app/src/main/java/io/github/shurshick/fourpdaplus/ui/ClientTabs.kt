@@ -37,6 +37,7 @@ internal class ClientTabs(val count: Int, val show: () -> Unit, val open: (PageK
 
 internal val LocalTabs = staticCompositionLocalOf<ClientTabs> { error("Missing tab host") }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TabHost(content: @Composable (PageKey?) -> Unit) {
     val stores = viewModel<TabStores>()
@@ -62,35 +63,31 @@ internal fun TabHost(content: @Composable (PageKey?) -> Unit) {
             LaunchedEffect(id) { pending = null }
         }
     }
-    if (picker) AlertDialog(
-        onDismissRequest = { picker = false },
-        title = { Text("Вкладки") },
-        text = {
-            LazyColumn {
-                items(ids, key = { it }) { tab ->
-                    val current = tab == active
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .semantics { selected = current }
-                        .clickable { active = tab; picker = false },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(titles[tab] ?: "Вкладка $tab", Modifier.weight(1f), maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        if (ids.size > 1) IconButton(onClick = {
-                            val index = ids.indexOf(tab)
-                            ids = ids - tab
-                            if (current) active = ids[index.coerceAtMost(ids.lastIndex)]
-                            titles = titles - tab
-                            saved.removeState(tab)
-                            stores.close(tab)
-                        }) { Icon(painterResource(R.drawable.ic_close), "Закрыть вкладку $tab") }
-                    }
+    if (picker) ModalBottomSheet(onDismissRequest = { picker = false }, containerColor = MaterialTheme.colorScheme.surface) {
+        SectionHeading("Вкладки", "Новая вкладка") { tabs.open(null) }
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(ids, key = { it }) { tab ->
+                val current = tab == active
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .semantics { selected = current }
+                    .clickable { active = tab; picker = false }.padding(start = 16.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(titles[tab] ?: "Вкладка $tab", Modifier.weight(1f), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    if (ids.size > 1) IconButton(onClick = {
+                        val index = ids.indexOf(tab)
+                        ids = ids - tab
+                        if (current) active = ids[index.coerceAtMost(ids.lastIndex)]
+                        titles = titles - tab
+                        saved.removeState(tab)
+                        stores.close(tab)
+                    }) { Icon(painterResource(R.drawable.ic_close), "Закрыть вкладку $tab") }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { tabs.open(null) }) { Text("Новая вкладка") } },
-        dismissButton = { TextButton(onClick = { picker = false }) { Text("Готово") } },
-    )
+        }
+        TextButton(onClick = { picker = false }, modifier = Modifier.fillMaxWidth()) { Text("Готово") }
+    }
 }
 
 @Composable

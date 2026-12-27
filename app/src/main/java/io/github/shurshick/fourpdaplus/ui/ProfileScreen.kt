@@ -75,7 +75,7 @@ internal fun ProfileScreen(
                 Surface(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
                     shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     FlowRow(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         ProfileMetric("Репутация", reputation?.value, onReputation)
@@ -173,7 +173,7 @@ private fun ProfileBlock(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(title, Modifier.padding(top = 10.dp, bottom = 5.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium)
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Column(Modifier.padding(bottom = 9.dp)) { content() }
     }
 }

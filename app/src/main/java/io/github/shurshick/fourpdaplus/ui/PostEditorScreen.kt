@@ -209,6 +209,12 @@ private fun EditorTools(model: EditorModel, enabled: Boolean, attach: (() -> Uni
     }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        if (attach != null) {
+            IconButton(onClick = attach, enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = "Прикрепить файл" }) {
+                Icon(painterResource(R.drawable.ic_attachment), null)
+            }
+        }
         IconButton(onClick = { model.format("b") }, enabled = enabled,
             modifier = Modifier.semantics { contentDescription = "Жирный" }) {
             Text("B", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -230,12 +236,6 @@ private fun EditorTools(model: EditorModel, enabled: Boolean, attach: (() -> Uni
                 }
                 MenuAction("Спойлер с заголовком", { styles = false }) { argument = "spoiler" }
                 MenuAction("Ссылка с текстом", { styles = false }) { argument = "url" }
-            }
-        }
-        if (attach != null) {
-            IconButton(onClick = attach, enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = "Прикрепить файл" }) {
-                Icon(painterResource(R.drawable.ic_attachment), null)
             }
         }
     }

@@ -776,7 +776,7 @@ private fun CatalogRow(title: String, description: String, leading: (@Composable
             androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             if (description.isNotBlank()) Text(description, Modifier.padding(top = 2.dp),
                 maxLines = if (preview) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -785,7 +785,7 @@ private fun CatalogRow(title: String, description: String, leading: (@Composable
         Icon(painterResource(R.drawable.ic_chevron_right), null,
             Modifier.padding(start = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    HorizontalDivider(Modifier.background(MaterialTheme.colorScheme.surface).padding(start = if (leading == null) 16.dp else 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(Modifier.background(MaterialTheme.colorScheme.surface).padding(start = if (leading == null) 16.dp else 62.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -806,16 +806,17 @@ private fun PreferencesList(
     var showThemes by remember { mutableStateOf(false) }
     var chooseFavoriteOpening by rememberSaveable { mutableStateOf(false) }
     LazyColumn {
-        item { androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) }
+        item { SectionHeading("Личное") }
         item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", leading = { SectionGlyph(R.drawable.ic_account) }, action = openAccount) }
-        item { CatalogRow("Чтение и лента", "Текст, изображения и экран", leading = { SectionGlyph(R.drawable.ic_news) }, action = openReading) }
         item { CatalogRow("Уведомления", "QMS, упоминания и избранное", leading = { SectionGlyph(R.drawable.ic_notify) }, action = openAlerts) }
-        item { androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) }
+        item { SectionHeading("Интерфейс и навигация") }
+        item { CatalogRow("Тема оформления", choice.label, leading = { SectionGlyph(R.drawable.ic_palette) }) { showThemes = true } }
+        item { CatalogRow("Чтение и лента", "Текст, изображения и экран", leading = { SectionGlyph(R.drawable.ic_news) }, action = openReading) }
+        item { CatalogRow("Открывать темы из избранного", favoriteOpening.label, leading = { SectionGlyph(R.drawable.ic_favorites) }) { chooseFavoriteOpening = true } }
+        item { SectionHeading("Библиотека") }
         item { CatalogRow("Заметки", "Синхронизация и резервные копии", leading = { SectionGlyph(R.drawable.ic_note) }, action = openNotes) }
         item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", leading = { SectionGlyph(R.drawable.ic_offline) }, action = openOfflinePages) }
-        item { CatalogRow("Открывать темы из избранного", favoriteOpening.label, leading = { SectionGlyph(R.drawable.ic_favorites) }) { chooseFavoriteOpening = true } }
-        item { CatalogRow("Тема оформления", choice.label, leading = { SectionGlyph(R.drawable.ic_palette) }) { showThemes = true } }
-        item { androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) }
+        item { SectionHeading("Поддержка") }
         item { CatalogRow("О приложении", "Обновления, помощь и правила", leading = { SectionGlyph(R.drawable.category_admin) }, action = openAbout) }
         item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", leading = { SectionGlyph(R.drawable.category_navigation) }, action = openDiagnostics) }
     }

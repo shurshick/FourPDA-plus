@@ -2,8 +2,8 @@ package io.github.shurshick.fourpdaplus.data
 
 internal const val TOPIC_POST_STYLES = """
 .forum-post {
-  background: var(--post-surface); border-radius: 14px;
-  margin: 0 0 8px; overflow: hidden;
+  background: var(--post-surface); border-radius: 10px;
+  margin: 0 0 10px; overflow: hidden; border: 1px solid var(--post-line);
 }
 .post-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
@@ -48,7 +48,7 @@ a.post-menu {
   text-decoration: none;
 }
 a.post-menu:focus-visible { outline-offset: -3px }
-.post-text { padding: 10px 12px 8px; line-height: 1.5 }
+.post-text { padding: 12px; line-height: 1.52 }
 .post-text > :first-child { margin-top: 0 }
 .post-text > :last-child { margin-bottom: 0 }
 .post-text p, .post-text ul, .post-text ol { margin-block: .5em }

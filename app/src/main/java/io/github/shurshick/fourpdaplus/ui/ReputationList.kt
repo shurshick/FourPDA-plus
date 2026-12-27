@@ -3,7 +3,6 @@ package io.github.shurshick.fourpdaplus.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,10 +50,10 @@ internal fun ReputationList(
         if (page.items.isEmpty()) item { Text("Записей нет", Modifier.padding(20.dp)) }
         items(page.items) { event ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (event.icon != null) AsyncImage(event.icon, event.iconDescription, Modifier.size(20.dp))
                     event.user?.let { entry -> TextButton(onClick = { open(entry.key) }) { Text(entry.title) } }
-                    if (event.date.isNotBlank()) Text(event.date, style = MaterialTheme.typography.labelMedium)
+                    if (event.date.isNotBlank()) Text(event.date, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (event.reason.isNotBlank()) Text(event.reason, style = MaterialTheme.typography.bodyMedium)
                 if (event.sourcePage != null) TextButton(onClick = { open(event.sourcePage) }) {

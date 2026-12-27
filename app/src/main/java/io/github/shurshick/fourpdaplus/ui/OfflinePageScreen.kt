@@ -83,14 +83,14 @@ internal fun OfflinePageScreen(owner: String, openLink: (String) -> Unit) = key(
     }
 
     Column(Modifier.fillMaxSize()) {
-        TextButton(onClick = {
+        androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, onClick = {
             pickerUnavailable = false
             try {
                 chooseFile.launch(arrayOf("text/html"))
             } catch (_: ActivityNotFoundException) {
                 pickerUnavailable = true
             }
-        }, modifier = Modifier.padding(horizontal = 8.dp)) {
+        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             Text("Открыть HTML")
         }
         val document = result?.getOrNull()

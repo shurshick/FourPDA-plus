@@ -226,10 +226,10 @@ internal fun FavoritesScreen(
                 item {
                     FlowRow(
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
                         ListFilter("Поиск в избранном", filterText, { filterText = it })
-                        FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
+                        FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые", style = MaterialTheme.typography.bodySmall) })
                         FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые", style = MaterialTheme.typography.bodySmall) })
                         IconButton(enabled = !busy, onClick = { showOptions = true }) {
                             Icon(painterResource(R.drawable.ic_filter), "Фильтры")

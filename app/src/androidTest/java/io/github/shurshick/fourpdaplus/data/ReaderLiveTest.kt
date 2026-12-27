@@ -870,6 +870,15 @@ class ReaderLiveTest {
         awaitSelectedTab("QMS")
         click("Избранное")
         click("Заметки")
+        click("Добавить заметку")
+        await("Новая заметка")
+        clickMatching("note title") { isEditor(it) }
+        setEditorText("Тестовая заметка")
+        click("Отмена")
+        click("Продолжить")
+        awaitMatching("unchanged note") { it.text?.toString() == "Тестовая заметка" }
+        click("Отмена")
+        click("Закрыть")
         await("Добавить заметку")
         click("Назад")
         awaitSelectedTab("Избранное")

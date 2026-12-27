@@ -201,7 +201,7 @@ internal fun NotesScreen(
     LazyColumn(Modifier.imePadding()) {
         item {
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 9.dp)) {
-                TextButton(onClick = {
+                androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, onClick = {
                     edit = model.topic?.let { id -> topicNote(id, model.topicTitle) } ?: LocalNote()
                 },
                     enabled = !operations.busy) { Text("Добавить заметку") }
@@ -394,32 +394,13 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
             if (title != seed.title || body != seed.body) confirmClose = true else onClose()
         }
     }
-    if (confirmClose) {
-        AlertDialog(
-            onDismissRequest = { confirmClose = false },
-            title = { Text("Закрыть без сохранения?") },
-            confirmButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
-            dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Продолжить") } },
-        )
-    }
-    AlertDialog(
-        onDismissRequest = requestClose,
-        title = { Text(if (seed.id == 0L) "Новая заметка" else "Заметка") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it; error = null }, Modifier.fillMaxWidth(), enabled = !saving,
-                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Заголовок заметки") }, singleLine = true)
-                OutlinedTextField(body, { body = it; error = null }, Modifier.fillMaxWidth(), enabled = !saving,
-                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Текст заметки") }, minLines = 3, maxLines = 7)
-                if (seed.topicId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (seed.postId.isBlank()) seed.topic.ifBlank { "Заметка к теме" }
-                        else seed.topic.ifBlank { "Заметка к сообщению" } + " · Сообщение", style = MaterialTheme.typography.bodySmall)
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    WritingScreen(requestClose) {
+        Row(Modifier.fillMaxWidth().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = requestClose, enabled = !saving) {
+                Icon(painterResource(R.drawable.ic_back), "Отмена")
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+            Text(if (seed.id == 0L) "Новая заметка" else "Заметка", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            androidx.compose.material3.Button(shape = MaterialTheme.shapes.medium, onClick = {
                 saving = true
                 scope.launch {
                     try {
@@ -431,7 +412,29 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
                     } finally { saving = false }
                 }
             }, enabled = !saving && (title.isNotBlank() || body.isNotBlank())) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = requestClose, enabled = !saving) { Text("Отмена") } },
-    )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (seed.topicId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (seed.postId.isBlank()) seed.topic.ifBlank { "Заметка к теме" }
+                    else seed.topic.ifBlank { "Заметка к сообщению" } + " · Сообщение", style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+            OutlinedTextField(title, { title = it; error = null }, Modifier.fillMaxWidth(), enabled = !saving,
+                shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Заголовок заметки") }, singleLine = true)
+            OutlinedTextField(body, { body = it; error = null }, Modifier.fillMaxWidth().weight(1f), enabled = !saving,
+                shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Текст заметки") })
+        }
+        if (confirmClose) {
+            AlertDialog(
+                onDismissRequest = { confirmClose = false },
+                title = { Text("Закрыть без сохранения?") },
+                confirmButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
+                dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Продолжить") } },
+            )
+        }
+    }
 }

@@ -108,7 +108,7 @@ internal fun ForumSearchScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it.take(255) }, Modifier.fillMaxWidth(), shape = androidx.compose.material3.MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Поисковый запрос") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
+                    Button(shape = androidx.compose.material3.MaterialTheme.shapes.medium, onClick = {
                         model.start(SearchQuery(query, author, forum, topic, subforums, source, sort, posts))
                     }, enabled = !state.loading && (query.isNotBlank() || author.isNotBlank())) { Text("Искать") }
                     TextButton(onClick = { filters = !filters }) { Text("Параметры") }

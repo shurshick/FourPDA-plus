@@ -7,7 +7,6 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -95,7 +94,7 @@ internal fun Diagnostics(
                 "Запустите проверку и откройте те же страницы в браузере на той же сети. Повторите с VPN и сравните два отчёта.",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Button(enabled = !state.running, onClick = { model.run(network(context)) }) {
                     Text(if (state.running) "Проверяем…" else "Проверить сеть")
                 }
@@ -105,8 +104,9 @@ internal fun Diagnostics(
             }
         }
         items(endpoints, key = { it.title }) { endpoint ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Text(endpoint.title, style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(endpoint.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall)
                 androidx.compose.foundation.layout.FlowRow {
                     TextButton(onClick = { openExternal(endpoint.url) }) { Text("В браузере") }
                     Site.destination(endpoint.url.toHttpUrl())?.let { key ->

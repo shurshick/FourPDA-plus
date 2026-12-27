@@ -44,12 +44,12 @@ private val light = lightColorScheme(
     secondary = Color(0xFF42577A),
     secondaryContainer = Color(0xFFE4ECFA),
     onSecondaryContainer = Color(0xFF142D4D),
-    background = Color(0xFFF3F6F7),
+    background = Color(0xFFF2F4F9),
     surface = Color.White,
     surfaceVariant = Color(0xFFE9EEF6),
-    onSurface = Color(0xFF132331),
-    onBackground = Color(0xFF132331),
-    onSurfaceVariant = Color(0xFF50616B),
+    onSurface = Color(0xFF141925),
+    onBackground = Color(0xFF141925),
+    onSurfaceVariant = Color(0xFF566073),
     outline = Color(0xFF6B788B),
     outlineVariant = Color(0xFFDFE7EA),
     surfaceDim = Color(0xFFE0E7F0),
@@ -62,27 +62,27 @@ private val light = lightColorScheme(
 )
 
 private val dark = darkColorScheme(
-    primary = Color(0xFF6DE1D3),
+    primary = Color(0xFF62DAC7),
     onPrimary = Color(0xFF003D40),
     primaryContainer = Color(0xFF164546),
     onPrimaryContainer = Color(0xFFC3F8EF),
     secondary = Color(0xFFB9CBE8),
     secondaryContainer = Color(0xFF24354D),
     onSecondaryContainer = Color(0xFFD6E6FE),
-    background = Color(0xFF0E151E),
-    surface = Color(0xFF16212B),
-    surfaceVariant = Color(0xFF1D3039),
+    background = Color(0xFF0D1017),
+    surface = Color(0xFF171C26),
+    surfaceVariant = Color(0xFF222937),
     onSurface = Color(0xFFECF3F6),
     onBackground = Color(0xFFECF3F6),
-    onSurfaceVariant = Color(0xFFA8BAC6),
+    onSurfaceVariant = Color(0xFFAEB9CA),
     outline = Color(0xFF8493A7),
-    outlineVariant = Color(0xFF2A3741),
+    outlineVariant = Color(0xFF303747),
     surfaceDim = Color(0xFF10151E),
     surfaceBright = Color(0xFF303C4E),
     surfaceContainerLowest = Color(0xFF0E131A),
     surfaceContainerLow = Color(0xFF171E2A),
     surfaceContainer = Color(0xFF1B2533),
-    surfaceContainerHigh = Color(0xFF1D3039),
+    surfaceContainerHigh = Color(0xFF222937),
     surfaceContainerHighest = Color(0xFF293548),
 )
 
@@ -95,7 +95,7 @@ internal fun formColors() = androidx.compose.material3.OutlinedTextFieldDefaults
 
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(9.dp),
-    medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(18.dp),
+    medium = RoundedCornerShape(10.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(14.dp),
 )
 
 private val typography = Typography(
@@ -114,10 +114,10 @@ private val typography = Typography(
 internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
     val colors = when {
         amoled -> dark.copy(
-            background = Color.Black, surface = Color(0xFF0D1319), surfaceDim = Color.Black,
+            background = Color.Black, surface = Color(0xFF0B0D12), surfaceDim = Color.Black,
             surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080B10),
-            surfaceContainer = Color(0xFF10191F), surfaceContainerHigh = Color(0xFF14242B),
-            surfaceContainerHighest = Color(0xFF1D2B32), surfaceVariant = Color(0xFF14242B),
+            surfaceContainer = Color(0xFF151921), surfaceContainerHigh = Color(0xFF1B202B),
+            surfaceContainerHighest = Color(0xFF222936), surfaceVariant = Color(0xFF1B202B),
         )
         useDark -> dark
         else -> light
@@ -125,9 +125,9 @@ internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composabl
     val darkInk = useDark || amoled
     val scheme = when (LocalReading.current.accent) {
         Accent.Teal -> colors
-        Accent.Blue -> if (darkInk) colors.copy(primary = Color(0xFFA8CAFF), onPrimary = Color(0xFF062C61),
-            primaryContainer = Color(0xFF1F4170), onPrimaryContainer = Color(0xFFE0EEFF))
-        else colors.copy(primary = Color(0xFF174EAC), primaryContainer = Color(0xFFDBE8FF), onPrimaryContainer = Color(0xFF103A7A))
+        Accent.Blue -> if (darkInk) colors.copy(primary = Color(0xFF98BAFF), onPrimary = Color(0xFF062C61),
+            primaryContainer = Color(0xFF203A65), onPrimaryContainer = Color(0xFFE0EEFF))
+        else colors.copy(primary = Color(0xFF164FCC), primaryContainer = Color(0xFFDEE9FF), onPrimaryContainer = Color(0xFF103A7A))
         Accent.Purple -> if (darkInk) colors.copy(primary = Color(0xFFD4B6FF), onPrimary = Color(0xFF301252),
             primaryContainer = Color(0xFF492B68), onPrimaryContainer = Color(0xFFF0E1FF))
         else colors.copy(primary = Color(0xFF6635A1), primaryContainer = Color(0xFFEFE1FF), onPrimaryContainer = Color(0xFF401776))

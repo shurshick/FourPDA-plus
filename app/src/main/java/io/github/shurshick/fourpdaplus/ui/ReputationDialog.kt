@@ -1,5 +1,7 @@
 package io.github.shurshick.fourpdaplus.ui
 
+import androidx.compose.ui.unit.dp
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,7 +28,11 @@ internal fun ReputationDialog(model: PageViewModel, action: ReputationAction, na
         title = { Text("$verb репутацию?") },
         text = {
             Column {
-                Text(name, style = MaterialTheme.typography.titleMedium)
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                    Initial(name)
+                    Text(name, style = MaterialTheme.typography.titleMedium)
+                }
                 val message = result
                 when {
                     message != null -> Text(message)

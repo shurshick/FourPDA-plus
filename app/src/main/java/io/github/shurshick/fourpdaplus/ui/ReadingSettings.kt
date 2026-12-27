@@ -43,7 +43,7 @@ internal data class Reading(
     val showRecent: Boolean = true,
     val start: Section = Section.News,
     val font: ReadingFont = ReadingFont.Default,
-    val accent: Accent = Accent.Teal,
+    val accent: Accent = Accent.Blue,
     val rotation: ScreenRotation = ScreenRotation.Auto,
     val fullscreen: Boolean = false,
     val collapseFirst: Boolean = false,
@@ -86,7 +86,7 @@ internal fun android.content.Context.readingSettings() = preferences.data.map {
         it[chatInterval]?.takeIf { value -> value in listOf(0, 15, 30, 60) } ?: 15, it[recent] ?: true,
         Section.entries.firstOrNull { section -> section.name == it[startSection] } ?: Section.News,
         font = ReadingFont.entries.firstOrNull { entry -> entry.name == it[font] } ?: ReadingFont.Default,
-        accent = Accent.entries.firstOrNull { entry -> entry.name == it[accent] } ?: Accent.Teal,
+        accent = Accent.entries.firstOrNull { entry -> entry.name == it[accent] } ?: Accent.Blue,
         rotation = ScreenRotation.entries.firstOrNull { entry -> entry.name == it[rotation] } ?: ScreenRotation.Auto,
         fullscreen = it[fullscreen] ?: false,
         collapseFirst = it[collapseFirst] ?: false,
@@ -155,10 +155,12 @@ internal fun ReadingSettings() {
                 OptionMenu("Ориентация", current.rotation.label, ScreenRotation.entries, { it.label }) { value -> change { it[rotation] = value.name } }
             }
         }
+        item { SectionHeading("Лента и изображения") }
         item { Option("Недавние темы на главной", current.showRecent) { value -> change { it[recent] = value } } }
         item { Option("Компактные новости", current.compactNews) { value -> change { it[compact] = value } } }
         item { Option("Аватары в темах", current.avatars) { value -> change { it[avatars] = value } } }
         item { Option("Изображения в ленте, DevDB и при чтении", current.images) { value -> change { it[images] = value } } }
+        item { SectionHeading("При чтении") }
         item { Option("Полный экран при чтении", current.fullscreen) { value -> change { it[fullscreen] = value } } }
         item { Option("Сворачивать первый пост темы", current.collapseFirst) { value -> change { it[collapseFirst] = value } } }
         item { Option("Квадратные аватары", current.squareAvatars) { value -> change { it[squareAvatars] = value } } }

@@ -117,11 +117,7 @@ internal fun AlertSettingsScreen(app: FourPdaApp, account: ForumAccount?, signIn
                 }) { Text("Каналы и звук в настройках Android") }
             }
         }
-        item {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                Text("События на форуме", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-        }
+        item { SectionHeading("События на форуме") }
         AlertSource.entries.forEach { source ->
             item { AlertSwitch(source.title, source in settings.sources, enabled = settings.enabled) { checked ->
                 update { it.copy(sources = if (checked) it.sources + source else it.sources - source) }
@@ -132,8 +128,9 @@ internal fun AlertSettingsScreen(app: FourPdaApp, account: ForumAccount?, signIn
                 update { it.copy(pinnedOnly = selected) }
             }
         }
+        item { SectionHeading("Расписание") }
         item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OptionMenu("Проверять каждые", "${settings.interval} мин", alertIntervals, { "$it мин" }) { value ->
                     update { it.copy(interval = value) }
                 }

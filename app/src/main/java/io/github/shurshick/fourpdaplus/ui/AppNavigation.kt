@@ -1,6 +1,7 @@
 package io.github.shurshick.fourpdaplus.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.unit.sp
@@ -95,8 +96,13 @@ private fun Destination(section: Section, active: Boolean, label: Boolean, modif
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
-        Icon(painterResource(if (active) section.selectedIcon else section.icon),
-            if (label) null else section.title, Modifier.size(23.dp), tint = tint)
+        Box(Modifier.width(46.dp).heightIn(min = 28.dp).background(
+            if (active) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+            MaterialTheme.shapes.large), contentAlignment = Alignment.Center) {
+            Icon(painterResource(if (active) section.selectedIcon else section.icon),
+                if (label) null else section.title, Modifier.size(22.dp),
+                tint = if (active) colors.onPrimaryContainer else tint)
+        }
         if (label) Text(section.title, maxLines = 1, style = MaterialTheme.typography.labelSmall,
             fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = tint)

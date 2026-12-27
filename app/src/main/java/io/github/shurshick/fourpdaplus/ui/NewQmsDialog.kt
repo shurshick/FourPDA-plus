@@ -45,49 +45,45 @@ internal fun NewQmsDialog(model: PageViewModel, state: PageState, recipient: Str
         if (sending) return
         if (message.text.isEmpty() && title.text.isEmpty() && state.media.isEmpty()) close() else discard = true
     }
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().wrapContentWidth().widthIn(max = 720.dp).fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(enabled = !sending, onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Отмена") }
-                    Initial(recipient)
-                    Column(Modifier.padding(horizontal = 10.dp)) {
-                        Text(recipient, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Новый диалог", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    WritingScreen(::back) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(enabled = !sending, onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Отмена") }
+            Initial(recipient)
+            Column(Modifier.padding(horizontal = 10.dp)) {
+                Text(recipient, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Новый диалог", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            BasicTextField(title, inputTransformation = InputTransformation.maxLengthTrim(255),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Тема" }, enabled = !sending,
+                lineLimits = TextFieldLineLimits.SingleLine, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary), decorator = { input ->
+                    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                        if (title.text.isEmpty()) Text("Тема", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                        input()
                     }
-                }
-                HorizontalDivider(color = colors.outlineVariant)
-                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    BasicTextField(title, inputTransformation = InputTransformation.maxLengthTrim(255),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Тема" }, enabled = !sending,
-                        lineLimits = TextFieldLineLimits.SingleLine, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface),
-                        cursorBrush = SolidColor(colors.primary), decorator = { input ->
-                            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                                if (title.text.isEmpty()) Text("Тема", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
-                                input()
-                            }
-                        })
-                    HorizontalDivider(color = colors.outlineVariant)
-                    BasicTextField(message, inputTransformation = InputTransformation.maxLengthTrim(10_000),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Сообщение" }.weight(1f),
-                        enabled = !sending, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                        cursorBrush = SolidColor(colors.primary), decorator = { input ->
-                            Box(Modifier.fillMaxSize().padding(vertical = 10.dp)) {
-                                if (message.text.isEmpty()) Text("Сообщение", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                                input()
-                            }
-                        })
-                }
-                QmsFiles(model, state, sending, error)
-                Row(Modifier.fillMaxWidth().background(colors.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { AttachMedia(model, !sending, state.media.size) }
-                    if (message.text.length >= 9000) Text(message.text.length.toString() + " / 10000", style = MaterialTheme.typography.labelMedium)
-                    FilledIconButton(onClick = { send(title.text.toString(), message.text.toString()) }, enabled = !sending && !state.loading && title.text.isNotBlank() && message.text.isNotBlank()) {
-                        Icon(painterResource(R.drawable.ic_send), if (sending) "Отправляем…" else if (state.media.isEmpty()) "Отправить" else "Отправить с файлами")
+                })
+            HorizontalDivider(color = colors.outlineVariant)
+            BasicTextField(message, inputTransformation = InputTransformation.maxLengthTrim(10_000),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Сообщение" }.weight(1f),
+                enabled = !sending, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary), decorator = { input ->
+                    Box(Modifier.fillMaxSize().padding(vertical = 10.dp)) {
+                        if (message.text.isEmpty()) Text("Сообщение", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        input()
                     }
-                }
+                })
+        }
+        QmsFiles(model, state, sending, error)
+        Row(Modifier.fillMaxWidth().background(colors.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { AttachMedia(model, !sending, state.media.size) }
+            if (message.text.length >= 9000) Text(message.text.length.toString() + " / 10000", style = MaterialTheme.typography.labelMedium)
+            FilledIconButton(onClick = { send(title.text.toString(), message.text.toString()) }, enabled = !sending && !state.loading && title.text.isNotBlank() && message.text.isNotBlank()) {
+                Icon(painterResource(R.drawable.ic_send), if (sending) "Отправляем…" else if (state.media.isEmpty()) "Отправить" else "Отправить с файлами")
             }
         }
         if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Удалить черновик?") },
@@ -105,5 +101,16 @@ internal fun AttachMedia(model: PageViewModel, enabled: Boolean, count: Int? = n
     } else TextButton(enabled = enabled, onClick = pick, modifier = Modifier.semantics { contentDescription = "Прикрепить файлы" }) {
         Icon(painterResource(R.drawable.ic_attachment), null)
         Text(if (count == 0) "Вложения" else "Вложений: $count", Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+internal fun WritingScreen(onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().wrapContentWidth().widthIn(max = 720.dp).fillMaxHeight()) {
+                content()
+            }
+        }
     }
 }

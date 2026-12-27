@@ -112,7 +112,8 @@ internal fun ModerationDialog(topic: String, model: PageViewModel, close: () -> 
                             busy = false
                         }
                     }
-                }) { Text(if (!confirm) "Далее" else if (move) "Перенести" else "Удалить") }
+                }) { Text(if (!confirm) "Далее" else if (move) "Перенести" else "Удалить",
+                    color = if (confirm && !move) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) }
             }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = { if (confirm) confirm = false else close() }) {

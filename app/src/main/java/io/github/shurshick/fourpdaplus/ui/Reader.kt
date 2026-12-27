@@ -87,12 +87,14 @@ internal fun Reader(
         :root { color-scheme: ${if (colors.background.luminance() < 0.3f) "dark" else "light"} }
         body { margin: 0 auto; padding: 8px 16px 24px; max-width: 70ch; font: 1rem/1.55 sans-serif;
           background: ${background.css()}; color: $ink; overflow-wrap: anywhere }
-        h1 { font-size: 1.4rem; line-height: 1.23; margin: 4px 0 14px } a { color: $link }
+        h1 { font-size: 1.38rem; line-height: 1.22; letter-spacing: -.025em; margin: 4px 0 14px }
+        h2, h3 { line-height: 1.3; margin: 1.15em 0 .45em }
+        a { color: $link }
         img, table { max-width: 100% } img { height: auto } pre { white-space: pre-wrap }
         .editor-preview { white-space: pre-wrap }
         summary { cursor: pointer } :focus-visible { outline: 2px solid $link; outline-offset: 2px }
         details { margin: 6px 0; padding: 6px 8px; border: 1px solid $line; border-radius: 6px }
-        blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-left: 3px solid $line }
+        blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-inline-start: 3px solid $link }
         ${if (topic) """
         body { max-width: 74ch; padding: 6px 8px 12px; font-family: system-ui, sans-serif;
           --post-surface: ${colors.surface.toArgb().css()}; --post-header: ${colors.surfaceContainerHigh.toArgb().css()};
@@ -106,13 +108,13 @@ internal fun Reader(
         .qms-date { color: $muted; text-align: center; font-size: .75rem; margin: 12px auto 6px; background: $surface; padding: 3px 10px; border-radius: 12px }
         .qms-message { box-sizing: border-box; width: fit-content; max-width: 89%; min-width: min(9ch, 100%);
           align-self: flex-start; flex: none; border-radius: 14px 14px 14px 4px; padding: 6px 11px 7px; margin: 2px 0 3px;
-          background: $surface; line-height: 1.42 }
+          background: $surface; line-height: 1.45; border: 1px solid $line }
         .qms-message header { display: flex; justify-content: space-between; align-items: baseline;
           gap: 0 12px; flex-wrap: wrap; margin-bottom: 2px; color: $muted; font-size: .72rem }
         .qms-message header small { color: inherit; font-size: inherit; white-space: nowrap }
         .qms-message p { margin: 2px 0 }
         .qms-message.qms-sent { align-self: flex-end; border-radius: 14px 14px 4px 14px;
-          background: $accent; color: $accentInk }
+          background: $accent; color: $accentInk; border-color: transparent }
         .qms-sent header, .qms-sent a { color: $accentInk }
         """ else ""}
         .overview { display:flex; gap:12px; align-items:center; margin-bottom:16px }

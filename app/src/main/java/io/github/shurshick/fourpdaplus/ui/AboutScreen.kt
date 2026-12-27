@@ -33,8 +33,15 @@ internal fun AboutScreen(open: (String) -> Unit, rules: () -> Unit) {
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("FourPDA+ $version", style = MaterialTheme.typography.titleLarge) }
-        item { Text(if (version.endsWith("-dev")) "Предварительная сборка" else "Стабильная сборка") }
+        item {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(io.github.shurshick.fourpdaplus.R.drawable.ic_brand),
+                    null, tint = MaterialTheme.colorScheme.primary)
+                Text("FourPDA+ $version", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        item { Text(if (version.endsWith("-dev")) "Предварительная сборка" else "Стабильная сборка", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         item {
             FilledTonalButton(enabled = !checking, onClick = {
                 checking = true

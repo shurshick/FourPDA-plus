@@ -146,10 +146,14 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
         val active = account
         if (active != null) item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(active.name, style = MaterialTheme.typography.titleLarge)
-                Text(if (active.persisted) "Сессия сохранена на устройстве" else "Вход действует до закрытия процесса приложения")
-                TextButton(onClick = { openProfile(active.id) }) { Text("Мой профиль") }
-                TextButton(onClick = model::signOut, enabled = !state.loading) { Text("Выйти") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Initial(active.name)
+                    Text(active.name, style = MaterialTheme.typography.titleLarge)
+                }
+                Text(if (active.persisted) "Сессия сохранена на устройстве" else "Вход действует до закрытия приложения",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, onClick = { openProfile(active.id) }) { Text("Мой профиль") }
+                TextButton(onClick = model::signOut, enabled = !state.loading) { Text("Выйти", color = MaterialTheme.colorScheme.error) }
             }
         } else if (!state.loading && state.bitmap == null) item {
             Column(Modifier.padding(horizontal = 20.dp)) {
@@ -187,6 +191,7 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
                     }
                 }
                 Button(
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
                     enabled = !state.loading && login.isNotBlank() && password.text.isNotEmpty() && digits.isNotEmpty(),
                     onClick = {
                         model.signIn(login, password.text.toString(), digits, state.canRemember && rememberSession)
