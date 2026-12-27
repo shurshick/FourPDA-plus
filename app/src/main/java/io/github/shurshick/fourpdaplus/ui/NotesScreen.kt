@@ -401,7 +401,11 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
                 Icon(painterResource(R.drawable.ic_back), "Отмена", tint = androidx.compose.ui.graphics.Color.White)
             }
             Text(if (seed.id == 0L) "Новая заметка" else "Заметка", Modifier.weight(1f), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
-            androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, onClick = {
+            androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium,
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                    disabledContainerColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .09f),
+                    disabledContentColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .78f),
+                ), onClick = {
                 saving = true
                 scope.launch {
                     try {

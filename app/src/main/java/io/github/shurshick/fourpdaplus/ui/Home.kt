@@ -211,7 +211,12 @@ internal fun ForumShortcuts(app: FourPdaApp, sections: List<ForumSection>, owner
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pair.forEachIndexed { column, section ->
-                SpaceTile(section.title, "", if (LocalReading.current.forumImages) forumGlyph(section) else null,
+                val label = when (section.id) {
+                    "607" -> "Компьютеры"
+                    "103" -> "Мультимедиа"
+                    else -> section.title
+                }
+                SpaceTile(label, "", if (LocalReading.current.forumImages) forumGlyph(section) else null,
                     listOf(0, 2, 1, 3)[index * 2 + column], Modifier.weight(1f)) { openSection(section.id) }
             }
         }
