@@ -100,12 +100,12 @@ import io.github.shurshick.fourpdaplus.data.noteId
 import java.io.IOException
 import kotlinx.coroutines.launch
 
-internal enum class Section(val title: String, val icon: Int) {
-    News("Главная", R.drawable.ic_home),
-    Forum("Форум", R.drawable.ic_forum),
-    Favorites("Избранное", R.drawable.ic_favorites),
-    Qms("QMS", R.drawable.ic_mail),
-    Settings("Настройки", R.drawable.ic_settings),
+internal enum class Section(val title: String, val icon: Int, val selectedIcon: Int) {
+    News("Главная", R.drawable.nav_home, R.drawable.nav_home_active),
+    Forum("Форум", R.drawable.nav_forum, R.drawable.nav_forum_active),
+    Favorites("Избранное", R.drawable.nav_favorites, R.drawable.nav_favorites_active),
+    Qms("QMS", R.drawable.nav_mail, R.drawable.nav_mail_active),
+    Settings("Настройки", R.drawable.nav_settings, R.drawable.nav_settings_active),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -282,6 +282,11 @@ private fun TabContent(
                 },
                 actions = {
                     if (section == Section.News) {
+                        app.backgroundDownload?.takeIf { it.currentOwner }?.let { download ->
+                            IconButton(onClick = { nav.navigate(download.route) }) {
+                                Icon(painterResource(R.drawable.ic_offline), "Фоновая загрузка", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         IconButton(onClick = { nav.navigate("devices") }) {
                             Icon(painterResource(R.drawable.ic_device), "DevDB", Modifier.size(22.dp))
                         }
@@ -512,7 +517,7 @@ private fun TabContent(
                         initializer {
                             val http = active?.http?.let { SiteHttp(pageClient(it)) } ?: app.http
                             val downloader = active?.http?.let(::AttachmentDownloader) ?: app.downloader
-                            AttachmentsModel(topic, null, app.downloads, http, downloader)
+                            AttachmentsModel(app, topic, null, http, downloader)
                         }
                     }
                     AttachmentsScreen(viewModel(key = "attachments-${active?.http?.hashCode()}", factory = factory),
@@ -525,7 +530,7 @@ private fun TabContent(
                     val factory = viewModelFactory {
                         initializer {
                             val downloader = active?.http?.let(::AttachmentDownloader) ?: app.downloader
-                            AttachmentsModel(null, file, app.downloads, app.http, downloader)
+                            AttachmentsModel(app, null, file, app.http, downloader)
                         }
                     }
                     AttachmentsScreen(viewModel(key = "file-${active?.http?.hashCode()}", factory = factory),

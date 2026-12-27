@@ -1,5 +1,8 @@
 package io.github.shurshick.fourpdaplus.data
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import okhttp3.ResponseBody.Companion.toResponseBody
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
@@ -867,10 +870,62 @@ class ReaderLiveTest {
         check(evaluateTopic("document.querySelectorAll('.news-comment').length").toInt() > 0)
     }
 
+    @Test fun backgroundDownloadSurvivesClosingScreen(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("background4pda") == "true")
+        assumeTrue(android.os.Build.VERSION.SDK_INT >= 29)
+        app.auth.restore()
+        app.startActivity(Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        await("Настройки")
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val payload = "FourPDA".repeat(10000)
+        val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            if (!gate.await(15, java.util.concurrent.TimeUnit.SECONDS)) throw java.io.IOException()
+            okhttp3.Response.Builder().request(chain.request()).code(200).message("OK")
+                .protocol(okhttp3.Protocol.HTTP_1_1).body(payload.toResponseBody()).build()
+        }.build()
+        val file = requireNotNull(attachmentLink(Site.HOME, "/forum/dl/post/12345/background-test.txt", ""))
+        val session = withContext(Dispatchers.Main) {
+            io.github.shurshick.fourpdaplus.ui.AttachmentSession(app, null, file, app.downloads, app.http,
+                AttachmentDownloader(client)).also {
+                it.select(file, "test") { error("unexpected picker") }
+                check(it.background())
+                it.closeIfUnused()
+            }
+        }
+        try {
+            withTimeout(10000) {
+                val manager = app.getSystemService(android.app.NotificationManager::class.java)
+                if (manager.areNotificationsEnabled()) {
+                    while (manager.activeNotifications.none { it.id == 6201 }) delay(100)
+                } else delay(800)
+            }
+            instrument.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+            gate.countDown()
+            val end = withTimeout(15000) { session.state.first { !it.busy } }.transfer
+            check(end is io.github.shurshick.fourpdaplus.ui.Transfer.Done) { "Unexpected transfer: $end" }
+            check(app.contentResolver.openInputStream(end.download.uri)?.bufferedReader()?.use { it.readText() } == payload)
+            withTimeout(5000) { while (withContext(Dispatchers.Main) { app.backgroundDownload != null }) delay(100) }
+        } finally {
+            gate.countDown()
+            val done = session.state.value.transfer as? io.github.shurshick.fourpdaplus.ui.Transfer.Done
+            done?.let { app.contentResolver.delete(it.download.uri, null, null) }
+        }
+    }
+
     @Test fun checksPublishedUpdateWithoutInstalling(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("releaseCheck") == "true")
         val release = requireNotNull(checkRelease(true))
         check(release.url.endsWith(".apk") && release.url.startsWith(REPOSITORY_URL))
+        if (InstrumentationRegistry.getArguments().getString("fetchApk") == "true") {
+            var progress = 0
+            val file = release.fetchApk(app) { progress = it }
+            try {
+                check(progress == 100 && file.length() == release.size)
+                val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".images", file)
+                check(app.contentResolver.openInputStream(uri)?.use { it.read() } == 80)
+            } finally { file.delete() }
+        }
         Log.i("ReleaseCheck", "GitHub APK available: "+release.name)
     }
 

@@ -2,7 +2,8 @@ package io.github.shurshick.fourpdaplus.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,30 +49,37 @@ internal fun ForumTabs(selected: ForumTab, select: (ForumTab) -> Unit) {
 @Composable
 internal fun AppDock(selected: Section, select: (Section) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val small = windowWidthDp() /
-        androidx.compose.ui.platform.LocalDensity.current.fontScale < 375
+    val labels = windowWidthDp() / androidx.compose.ui.platform.LocalDensity.current.fontScale >= 316
     Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).selectableGroup()) {
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
             for (section in Section.entries) {
-                val active = section == selected
-                val ink = if (active) colors.primary else colors.onSurfaceVariant
-                Column(
-                    Modifier.weight(if (small && active) 1.65f else 1f).heightIn(min = 54.dp).selectable(active, role = Role.Tab, onClick = { select(section) })
-                        .padding(vertical = 3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.size(width = 48.dp, height = 29.dp).background(
-                        if (active) colors.primaryContainer else colors.surface, MaterialTheme.shapes.large,
-                    ), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(section.icon), if (small && !active) section.title else null, Modifier.size(22.dp), tint = ink)
-                    }
-                    if (!small || active) Text(section.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = ink)
+                val weight = if (!labels) 1f else when (section) {
+                    Section.News -> 1f
+                    Section.Forum, Section.Qms -> .85f
+                    else -> 1.15f
                 }
+                Destination(section, selected == section, labels, Modifier.weight(weight), select)
             }
         }
+    }
+}
+
+@Composable
+private fun Destination(section: Section, active: Boolean, label: Boolean, modifier: Modifier, select: (Section) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tint = animateColorAsState(if (active) colors.primary else colors.onSurfaceVariant, label = "navigation").value
+    Column(
+        modifier.heightIn(min = if (label) 58.dp else 50.dp)
+            .selectable(active, role = Role.Tab) { select(section) }.padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(painterResource(if (active) section.selectedIcon else section.icon),
+            if (label) null else section.title, Modifier.size(25.dp), tint = tint)
+        if (label) Text(section.title, maxLines = 1, style = MaterialTheme.typography.labelSmall,
+            fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = tint)
     }
 }
 
@@ -79,14 +87,7 @@ internal fun AppDock(selected: Section, select: (Section) -> Unit) {
 internal fun AppRail(selected: Section, select: (Section) -> Unit, modifier: Modifier) {
     androidx.compose.foundation.lazy.LazyColumn(modifier.width(96.dp).selectableGroup()) {
         for (section in Section.entries) item {
-            val active = section == selected
-            Column(Modifier.fillMaxWidth().selectable(active, role = Role.Tab) { select(section) }.padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(painterResource(section.icon), null, Modifier.size(22.dp),
-                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(section.title, style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-            }
+            Destination(section, section == selected, true, Modifier.fillMaxWidth(), select)
         }
     }
 }

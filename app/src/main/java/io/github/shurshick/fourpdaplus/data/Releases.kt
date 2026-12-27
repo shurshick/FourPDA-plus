@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONException
 
 internal const val REPOSITORY_URL = "https://github.com/shurshick/FourPDA-plus"
-internal data class ClientRelease(val name: String, val url: String, val notes: String)
+internal data class ClientRelease(val name: String, val url: String, val notes: String, val sha256: String?, val size: Long)
 
 internal fun versionOrder(name: String): Long? {
     val version = Regex("""(\d{1,5})\.(\d{1,5})\.(\d{1,5})(-dev)?""").matchEntire(name) ?: return null
@@ -31,9 +31,13 @@ internal fun publishedRelease(releases: JSONArray, allowDev: Boolean): ClientRel
         if (versionOrder(version) == null || (!allowDev && version.endsWith("-dev"))) continue
         val assets = item.optJSONArray("assets") ?: continue
         val url = "$REPOSITORY_URL/releases/download/v$version/FourPDA-plus-$version.apk"
-        if ((0 until assets.length()).any { assets.optJSONObject(it)?.optString("browser_download_url") == url }) {
-            found.add(ClientRelease(version, url, item.optString("body").take(2500)))
-        }
+        val index = (0 until assets.length()).firstOrNull {
+            assets.optJSONObject(it)?.optString("browser_download_url") == url
+        } ?: continue
+        val asset = assets.getJSONObject(index)
+        val digest = asset.optString("digest").takeIf { it.matches(Regex("sha256:[0-9a-f]{64}")) }
+        found.add(ClientRelease(version, url, item.optString("body").take(2500),
+            digest?.removePrefix("sha256:"), asset.optLong("size")))
     }
     return found.maxByOrNull { requireNotNull(versionOrder(it.name)) }
 }

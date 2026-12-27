@@ -11,6 +11,17 @@ import io.github.shurshick.fourpdaplus.data.ClientRelease
 import io.github.shurshick.fourpdaplus.data.REPOSITORY_URL
 import io.github.shurshick.fourpdaplus.data.checkRelease
 import io.github.shurshick.fourpdaplus.data.versionOrder
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import io.github.shurshick.fourpdaplus.data.fetchApk
+import io.github.shurshick.fourpdaplus.data.hasChecksum
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,7 +54,8 @@ internal fun AboutScreen(open: (String) -> Unit, rules: () -> Unit) {
                 else -> Column {
                     Text("Доступна версия "+available.name, style = MaterialTheme.typography.titleMedium)
                     Text(available.notes, style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = { open(available.url) }) { Text("Скачать APK в браузере") }
+                    if (available.hasChecksum) ApkButton(available)
+                    TextButton(onClick = { open(available.url) }) { Text("Скачать APK в браузере") }
                 }
             }
         }
@@ -63,4 +75,54 @@ internal fun AboutScreen(open: (String) -> Unit, rules: () -> Unit) {
 private fun Hint(question: String, answer: String) {
     Text(question, style = MaterialTheme.typography.titleSmall)
     Text(answer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun ApkButton(release: ClientRelease) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableIntStateOf(0) }
+    var download by remember { mutableStateOf<Job?>(null) }
+    var file by remember { mutableStateOf<File?>(null) }
+    var message by remember { mutableStateOf("") }
+    val ready = file
+    when {
+        download != null -> {
+            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            TextButton(onClick = { download?.cancel() }) { Text("Отменить загрузку · $progress%") }
+        }
+        ready == null -> Button(onClick = {
+            message = ""
+            progress = 0
+            download = scope.launch {
+                try {
+                    file = release.fetchApk(context) { progress = it }
+                    message = "Размер и SHA-256 совпали"
+                } catch (_: IOException) {
+                    message = "Не удалось скачать или проверить APK"
+                } finally { download = null }
+            }
+        }) { Text("Скачать обновление") }
+        else -> Button(onClick = {
+            try {
+                if (!ready.isFile) {
+                    file = null
+                    message = "Файл удалён. Скачайте обновление ещё раз."
+                } else if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                    message = "После разрешения установки нажмите «Установить» ещё раз."
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, ("package:" + context.packageName).toUri()))
+                } else {
+                    val uri = FileProvider.getUriForFile(context, context.packageName + ".images", ready)
+                    context.startActivity(Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                }
+            } catch (_: android.content.ActivityNotFoundException) {
+                message = "Установщик недоступен"
+            } catch (_: SecurityException) {
+                message = "Установка запрещена системой"
+            }
+        }) { Text("Установить") }
+    }
+    if (message.isNotEmpty()) Text(message)
 }

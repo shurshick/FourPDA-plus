@@ -53,11 +53,12 @@ import io.github.shurshick.fourpdaplus.data.SavedDownload
 
 @Composable
 internal fun AttachmentsScreen(
-    model: AttachmentsModel,
+    holder: AttachmentsModel,
     openPage: (PageKey) -> Unit,
     openExternal: (String) -> Unit,
     back: () -> Unit,
 ) {
+    val model = holder.session
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("") }
@@ -75,9 +76,11 @@ internal fun AttachmentsScreen(
     LaunchedEffect(state.busy, leaveWhenIdle) {
         if (leaveWhenIdle && !state.busy) back()
     }
+    LaunchedEffect(state.busy) { if (!state.busy) confirmLeave = false }
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
-        title = { Text("Прервать скачивание?") },
+        title = { Text("Скачивание продолжается") },
+        text = { Text("Можно выйти и продолжить загрузку в фоне. Вернуться к скачиванию можно по стрелке на главной. Если уведомления разрешены, прогресс будет виден в шторке.") },
         confirmButton = {
             TextButton(onClick = {
                 confirmLeave = false
@@ -85,7 +88,11 @@ internal fun AttachmentsScreen(
                 model.cancel()
             }) { Text("Прервать и выйти") }
         },
-        dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Продолжить скачивание") } },
+        dismissButton = { TextButton(onClick = {
+            confirmLeave = false
+            if (model.background() || !state.busy) back()
+            else Toast.makeText(context, "Фоновая загрузка занята или недоступна", Toast.LENGTH_LONG).show()
+        }) { Text("В фоне") } },
     )
     if (showTrace && state.trace.isNotEmpty()) {
         val report = (listOf(state.network) + state.trace).joinToString("\n")

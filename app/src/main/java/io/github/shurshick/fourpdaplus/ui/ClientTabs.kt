@@ -45,7 +45,7 @@ internal fun TabHost(content: @Composable (PageKey?) -> Unit) {
     var next by rememberSaveable { mutableIntStateOf(2) }
     var active by rememberSaveable { mutableIntStateOf(1) }
     var picker by remember { mutableStateOf(false) }
-    val titles = remember { mutableStateMapOf<Int, String>() }
+    var titles by rememberSaveable { mutableStateOf(emptyMap<Int, String>()) }
     var pending by remember { mutableStateOf<PageKey?>(null) }
     val id = active
     val tabs = remember(id, ids.size) {
@@ -54,7 +54,7 @@ internal fun TabHost(content: @Composable (PageKey?) -> Unit) {
             active = next++
             ids = ids + active
             picker = false
-        }, { titles[id] = it })
+        }, { title -> titles = titles + (id to title.take(160)) })
     }
     saved.SaveableStateProvider(id) {
         CompositionLocalProvider(LocalTabs provides tabs, LocalViewModelStoreOwner provides stores.owner(id)) {
@@ -80,7 +80,7 @@ internal fun TabHost(content: @Composable (PageKey?) -> Unit) {
                             val index = ids.indexOf(tab)
                             ids = ids - tab
                             if (current) active = ids[index.coerceAtMost(ids.lastIndex)]
-                            titles.remove(tab)
+                            titles = titles - tab
                             saved.removeState(tab)
                             stores.close(tab)
                         }) { Icon(painterResource(R.drawable.ic_close), "Закрыть вкладку $tab") }

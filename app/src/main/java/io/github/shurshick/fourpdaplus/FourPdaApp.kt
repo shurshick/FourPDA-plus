@@ -1,6 +1,10 @@
 package io.github.shurshick.fourpdaplus
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import io.github.shurshick.fourpdaplus.ui.AttachmentSession
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
@@ -34,6 +38,7 @@ class FourPdaApp : Application() {
     internal val alerts by lazy { ForumAlerts(this) }
     internal val http by lazy { SiteHttp(pageClient(connection)) }
     internal val downloader by lazy { AttachmentDownloader(connection) }
+    internal var backgroundDownload by mutableStateOf<AttachmentSession?>(null)
     internal val downloads by lazy { DownloadsStore(contentResolver) }
     internal val history by lazy { database.history() }
     internal val drafts by lazy { PostDraftStore(database.drafts(), contentResolver) }

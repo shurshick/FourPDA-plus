@@ -57,6 +57,15 @@ class MiHomeDownloadLiveTest {
         val retryStarted = SystemClock.elapsedRealtime()
         click("Повторить")
         await("Отменить")
+        if (InstrumentationRegistry.getArguments().getString("background4pda") == "true") {
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            click("В фоне")
+            await("Фоновая загрузка")
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+            kotlinx.coroutines.delay(2000)
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            click("Фоновая загрузка")
+        }
         val terminal = awaitMatching("completed ZIP download", 640) {
             it.text?.toString() in setOf("Сохранено в папке «Загрузки»", "Повторить")
         }
