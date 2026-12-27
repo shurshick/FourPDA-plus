@@ -97,7 +97,7 @@ internal class PageViewModel(
         return readerFileName(page)
     }
 
-    fun savePage(resolver: ContentResolver, uri: Uri?) {
+    fun savePage(resolver: ContentResolver, uri: Uri?, savedPage: suspend (String) -> Unit = {}) {
         val page = exportPage
         exportPage = null
         if (uri == null) return
@@ -105,6 +105,7 @@ internal class PageViewModel(
         viewModelScope.launch {
             val saved = try {
                 writeReaderExport(resolver, uri, key, page)
+                if (page != null) savedPage(page.title)
                 true
             } catch (_: IOException) {
                 false

@@ -98,7 +98,7 @@ internal fun AlertSettingsScreen(app: FourPdaApp, account: ForumAccount?, signIn
         }
         if (account == null) item {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Для проверки событий нужен вход в 4PDA", Modifier.weight(1f))
+                Text("Настройки сохранятся на устройстве. Проверка событий начнётся после входа в 4PDA.", Modifier.weight(1f))
                 TextButton(onClick = signIn) { Text("Войти") }
             }
         } else if (!account.persisted) item {
@@ -119,7 +119,7 @@ internal fun AlertSettingsScreen(app: FourPdaApp, account: ForumAccount?, signIn
         }
         item {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                Text("События", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("События на форуме", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
         AlertSource.entries.forEach { source ->

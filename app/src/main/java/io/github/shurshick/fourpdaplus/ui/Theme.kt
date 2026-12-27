@@ -34,14 +34,14 @@ internal suspend fun DataStore<Preferences>.writeTheme(choice: ThemeChoice) {
 }
 
 private val light = lightColorScheme(
-    primary = Color(0xFF1D59B5),
+    primary = Color(0xFF2155BF),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFDCE8FF),
     onPrimaryContainer = Color(0xFF0A2E69),
     secondary = Color(0xFF42577A),
     secondaryContainer = Color(0xFFE4ECFA),
     onSecondaryContainer = Color(0xFF142D4D),
-    background = Color(0xFFF7F9FC),
+    background = Color(0xFFF4F6FB),
     surface = Color.White,
     surfaceVariant = Color(0xFFE9EEF6),
     onSurface = Color(0xFF161F30),
@@ -66,8 +66,8 @@ private val dark = darkColorScheme(
     secondary = Color(0xFFB9CBE8),
     secondaryContainer = Color(0xFF24354D),
     onSecondaryContainer = Color(0xFFD6E6FE),
-    background = Color(0xFF10151E),
-    surface = Color(0xFF141B26),
+    background = Color(0xFF101820),
+    surface = Color(0xFF16212C),
     surfaceVariant = Color(0xFF222D3C),
     onSurface = Color(0xFFE6EDF9),
     onBackground = Color(0xFFE6EDF9),
@@ -84,9 +84,9 @@ private val dark = darkColorScheme(
 )
 
 private val typography = Typography(
-    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold),
+    headlineSmall = TextStyle(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
     titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 19.sp),
     bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 17.sp),
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),

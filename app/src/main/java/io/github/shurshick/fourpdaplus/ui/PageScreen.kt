@@ -119,6 +119,8 @@ internal fun PageScreen(
     searchAuthor: (String, Boolean) -> Unit,
     compose: (ComposerTarget) -> Unit,
     quickReply: ((String, String) -> Unit)?,
+    home: (@Composable () -> Unit)? = null,
+    owner: String,
     markRead: ((String, () -> Unit) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -133,7 +135,7 @@ internal fun PageScreen(
     }
     var newQms by rememberSaveable { mutableStateOf(false) }
     if (newQms) {
-        NewQmsDialog(state.qmsSending, state.qmsError, viewModel::createQms) {
+        NewQmsDialog((state.value as? Page.Listing)?.qmsRecipient.orEmpty(), state.qmsSending, state.qmsError, viewModel::createQms) {
             newQms = false
             viewModel.qmsDialogHandled()
         }
@@ -165,7 +167,9 @@ internal fun PageScreen(
     val chat = state.value as? Page.QmsChat
     val context = LocalContext.current
     val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
-        viewModel.savePage(context.contentResolver, uri)
+        viewModel.savePage(context.contentResolver, uri) { name ->
+            if (uri != null) indexOffline(context.applicationContext, owner, uri, name)
+        }
     }
     fun savePage(content: Page.Reader) {
         val name = viewModel.preparePageExport(content) ?: return
@@ -221,7 +225,7 @@ internal fun PageScreen(
     }
     var intervalDialog by remember { mutableStateOf(false) }
     if (intervalDialog) ChatIntervalDialog { intervalDialog = false }
-    val owner = LocalLifecycleOwner.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val activity = androidx.activity.compose.LocalActivity.current as? io.github.shurshick.fourpdaplus.MainActivity
     if (activity != null && reader != null && !showFind && LocalReading.current.volumeScroll &&
         key.kind in setOf(PageKind.Topic, PageKind.Article, PageKind.Device)) {
@@ -234,8 +238,8 @@ internal fun PageScreen(
         }
     }
     val interval = LocalReading.current.chatInterval
-    if (chat != null && interval > 0) LaunchedEffect(owner, viewModel, interval) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    if (chat != null && interval > 0) LaunchedEffect(lifecycleOwner, viewModel, interval) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 delay(interval * 1000L)
                 viewModel.pollChat()
@@ -260,35 +264,43 @@ internal fun PageScreen(
             ReaderBar(page?.title ?: chat?.reader?.title ?: if (chatRoute) "Диалог QMS" else "Тема", back, position) {
                 val parent = page?.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
                 if (topic != null && parent != null) IconButton(onClick = {
-                    compose(ComposerTarget(PostMode.Reply, parent, topic, null))
-                }) { Icon(painterResource(R.drawable.ic_reply), "Ответить") }
+                    if (quickReply != null) quickReply(parent, topic)
+                    else compose(ComposerTarget(PostMode.Reply, parent, topic, null))
+                }) { Icon(painterResource(R.drawable.ic_reply), if (quickReply != null) "Быстрый ответ" else "Ответить") }
                 if (topic != null && page != null) IconButton(onClick = {
                     if (showFind) closeFind() else showFind = true
                 }) { Icon(painterResource(R.drawable.ic_search), "Найти на странице") }
-                if (topic != null) IconButton(onClick = { openAttachments(topic) }) {
-                    Icon(painterResource(R.drawable.ic_attachment), "Вложения")
-                }
+                TabButton()
                 Box {
+                    var group by remember(topicMenu) { mutableStateOf("") }
                     TopicOverflow(false, topicMenu, { topicMenu = it }, description = if (chatRoute) "Меню диалога" else "Меню темы") {
-                        MenuAction("Вкладки", { topicMenu = false }, tabs.show)
                         if (topic != null) {
-                            if (page != null) {
-                                if (parent != null && quickReply != null) MenuAction("Быстрый ответ", { topicMenu = false }) {
-                                    quickReply(parent, topic)
-                                }
+                            if (group.isEmpty()) MenuAction("Вложения темы", { topicMenu = false }) { openAttachments(topic) }
+                            if (group.isNotEmpty()) MenuAction("‹  Меню темы", {}, { group = "" })
+                            if (page != null && group.isEmpty()) {
                                 if (parent != null) MenuAction("Ответить", { topicMenu = false }) {
                                     compose(ComposerTarget(PostMode.Reply, parent, topic, null))
                                 }
                                 MenuAction("Избранное", { topicMenu = false }) { favorite(topic) }
+                                MenuAction("Перейти  ›", {}) { group = "go" }
+                                MenuAction("Участники  ›", {}) { group = "people" }
+                                MenuAction("Заметки темы  ›", {}) { group = "notes" }
+                                MenuAction("Поиск по теме", { topicMenu = false }) { search(null, topic) }
+                                ExportPageItem(state.savingPage) { topicMenu = false; savePage(page) }
+                            }
+                            if (page != null && group == "notes") {
                                 MenuAction("Добавить заметку", { topicMenu = false }) { addNote(topicNote(topic, page.title)) }
                                 MenuAction("Заметки темы", { topicMenu = false }) { notes(topic, page.title) }
-                                MenuAction("Поиск по теме", { topicMenu = false }) { search(null, topic) }
+                            }
+                            if (page != null && group == "people") {
                                 MenuAction("Кто писал", { topicMenu = false }) {
                                     val writersUrl = forumHome.newBuilder().addQueryParameter("act", "Stats")
                                         .addQueryParameter("CODE", "who").addQueryParameter("t", topic).build()
                                     navigate(PageKey(PageKind.Writers, writersUrl.toString()))
                                 }
                                 MenuAction("Кто читает", { topicMenu = false }) { readers = page.readers }
+                            }
+                            if (page != null && group == "go") {
                                 MenuAction("В начало страницы", { topicMenu = false }) { reader?.pageUp(true) }
                                 MenuAction("В конец страницы", { topicMenu = false }) { reader?.pageDown(true) }
                                 page.forum?.let { forum ->
@@ -297,13 +309,11 @@ internal fun PageScreen(
                                 if (page.pageFiles.isNotEmpty()) MenuAction("Файлы страницы", { topicMenu = false }) {
                                     pageFiles = page.pageFiles.mapNotNull { attachmentLink(key.url, it, "") }
                                 }
-                                ExportPageItem(state.savingPage) {
-                                    topicMenu = false
-                                    savePage(page)
-                                }
                             }
-                            MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
-                            MenuAction("В браузере", { topicMenu = false }, browser)
+                            if (group.isEmpty()) {
+                                MenuAction("Поделиться ссылкой", { topicMenu = false }) { share(key) }
+                                MenuAction("В браузере", { topicMenu = false }, browser)
+                            }
                         } else {
                             url?.queryParameter("mid")?.let { member ->
                                 MenuAction("Профиль собеседника", { topicMenu = false }) { navigate(Site.profile(member)) }
@@ -327,6 +337,8 @@ internal fun PageScreen(
                 is Page.Listing -> if (key.kind == PageKind.Devices) {
                     DeviceList(content, navigate)
                 } else LazyColumn(Modifier.fillMaxSize()) {
+                    if (home != null) item(key = "home") { home() }
+                    if (key.kind == PageKind.Feed) item { NewsShortcuts(navigate) }
                     if (key.kind != PageKind.Mentions) item {
                         val headingInToolbar = key.kind == PageKind.Mentions ||
                             key.kind == PageKind.Qms && url?.queryParameter("mid") == null
@@ -359,29 +371,36 @@ internal fun PageScreen(
                     }
                     val unreadFirst = url?.queryParameter("fp_unread") == "1"
                     val entries = if (unreadFirst) content.entries.sortedByDescending { it.unread } else content.entries
-                    items(entries, key = { it.key.url }) { entry ->
-                        if (entry.key.kind != PageKind.Topic || key.kind == PageKind.Mentions) EntryRow(entry) { navigate(entry.key) }
-                        else {
-                            var menu by remember { mutableStateOf(false) }
-                            EntryRow(entry, actions = {
-                                TopicOverflow(entry.unread, menu, { menu = it }) {
-                                    MenuAction("В новой вкладке", { menu = false }) { tabs.open(entry.key) }
-                                    DropdownMenuItem(text = { Text("Первое сообщение") }, onClick = { menu = false; navigate(entry.key) })
-                                    entry.firstUnread?.let {
-                                        DropdownMenuItem(text = { Text("Новое сообщение") }, onClick = { menu = false; navigate(it) })
+                    var previousDate = ""
+                    entries.forEach { original ->
+                        val entry = if (key.kind == PageKind.Feed && original.metadata == previousDate) {
+                            original.copy(metadata = "")
+                        } else original
+                        previousDate = original.metadata
+                        item(key = entry.key.url) {
+                            if (entry.key.kind != PageKind.Topic || key.kind == PageKind.Mentions) EntryRow(entry) { navigate(entry.key) }
+                            else {
+                                var menu by remember { mutableStateOf(false) }
+                                EntryRow(entry, actions = {
+                                    TopicOverflow(entry.unread, menu, { menu = it }) {
+                                        MenuAction("В новой вкладке", { menu = false }) { tabs.open(entry.key) }
+                                        DropdownMenuItem(text = { Text("Первое сообщение") }, onClick = { menu = false; navigate(entry.key) })
+                                        entry.firstUnread?.let {
+                                            DropdownMenuItem(text = { Text("Новое сообщение") }, onClick = { menu = false; navigate(it) })
+                                        }
+                                        entry.lastPost?.let {
+                                            DropdownMenuItem(text = { Text("Последнее сообщение") }, onClick = { menu = false; navigate(it) })
+                                        }
+                                        DropdownMenuItem(text = { Text("Продолжить чтение") }, onClick = { menu = false; resume(entry.key) })
+                                        DropdownMenuItem(text = { Text("Поделиться ссылкой") }, onClick = { menu = false; share(entry.key) })
+                                        topicId(entry.key.url)?.let { topic ->
+                                            DropdownMenuItem(text = { Text("Избранное") }, onClick = { menu = false; favorite(topic) })
+                                            DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { menu = false; notes(topic, entry.title) })
+                                            DropdownMenuItem(text = { Text("Вложения") }, onClick = { menu = false; openAttachments(topic) })
+                                        }
                                     }
-                                    entry.lastPost?.let {
-                                        DropdownMenuItem(text = { Text("Последнее сообщение") }, onClick = { menu = false; navigate(it) })
-                                    }
-                                    DropdownMenuItem(text = { Text("Продолжить чтение") }, onClick = { menu = false; resume(entry.key) })
-                                    DropdownMenuItem(text = { Text("Поделиться ссылкой") }, onClick = { menu = false; share(entry.key) })
-                                    topicId(entry.key.url)?.let { topic ->
-                                        DropdownMenuItem(text = { Text("Избранное") }, onClick = { menu = false; favorite(topic) })
-                                        DropdownMenuItem(text = { Text("Заметки темы") }, onClick = { menu = false; notes(topic, entry.title) })
-                                        DropdownMenuItem(text = { Text("Вложения") }, onClick = { menu = false; openAttachments(topic) })
-                                    }
-                                }
-                            }) { navigate(entry.firstUnread ?: entry.key) }
+                                }) { navigate(entry.firstUnread ?: entry.key) }
+                            }
                         }
                     }
                     content.pager?.let { pager -> item { PageNavigation(pager, navigate) } }
@@ -418,16 +437,16 @@ internal fun PageScreen(
                     }
                 }
                 is Page.Reader -> {
-                    if (topic == null) ReaderBar(content.title, back) {
+                    if (topic == null) ReaderBar(if (key.kind == PageKind.Article) "Статья" else content.title, back) {
                         if (content.comments > 0) TextButton(onClick = {
                             jumpToComments = true
                         }) {
                             Icon(painterResource(R.drawable.ic_chat), "Комментарии", Modifier.size(18.dp))
                             Text(content.comments.toString(), Modifier.padding(start = 4.dp))
                         }
+                        TabButton()
                         Box {
                             TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
-                                MenuAction("Вкладки", { topicMenu = false }, tabs.show)
                                 MenuAction("Найти на странице", { topicMenu = false }) {
                                     if (showFind) closeFind() else showFind = true
                                 }
@@ -469,7 +488,7 @@ internal fun PageScreen(
                             }
                         },
                         Modifier.weight(1f).fillMaxWidth(),
-                        showTitle = false,
+                        showTitle = key.kind == PageKind.Article,
                         topicUrl = state.resolvedUrl.takeIf { topic != null },
                         onVisiblePost = viewModel::rememberPost,
                         refreshing = state.manualRefresh, onRefresh = viewModel::refresh,
@@ -492,7 +511,7 @@ internal fun PageScreen(
                         }
                     }
                 }
-                null -> Unit
+                null -> if (home != null) LazyColumn { item(key = "home") { home() } }
             }
         }
         if (page != null || chat != null) {
@@ -649,7 +668,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         }
         val news = item.key.kind == PageKind.Article
         val compact = (news && LocalReading.current.compactNews) || item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
-        val verticalPadding = if (compact) 10.dp else 16.dp
+        val verticalPadding = if (compact) 8.dp else 14.dp
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open)
                 .semantics { if (item.unread) stateDescription = "Есть новые сообщения" }
@@ -659,7 +678,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                     AsyncImage(item.image, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
                     Spacer(Modifier.height(10.dp))
                 }
-                val eyebrow = listOf(item.category, item.metadata).filter { it.isNotBlank() }.joinToString(" · ")
+                val eyebrow = listOf(item.category, if (news) publicationDate(item.metadata) else item.metadata).filter { it.isNotBlank() }.joinToString(" · ")
                 if (eyebrow.isNotBlank()) Text(eyebrow, color = if (item.unread) foreground else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium)
                 Text(
@@ -668,12 +687,13 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                     style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     fontWeight = if (item.unread) FontWeight.Bold else FontWeight.SemiBold,
                 )
-                if (item.summary.isNotBlank()) Text(item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
+                if (item.summary.isNotBlank() && !(compact && news)) Text(
+                    item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
                     color = foreground, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (compact && item.key.kind == PageKind.Topic) 1 else if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
             if (compact && news && item.image != null && LocalReading.current.images) {
-                AsyncImage(item.image, null, Modifier.padding(top = 12.dp, end = 12.dp).size(72.dp)
+                AsyncImage(item.image, null, Modifier.padding(top = 8.dp, bottom = 8.dp, end = 14.dp).size(58.dp).clickable(onClick = open)
                     .clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
             }
             if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
@@ -764,7 +784,8 @@ private fun DeviceList(page: Page.Listing, open: (PageKey) -> Unit) {
     }
     androidx.compose.material3.OutlinedTextField(
         value = query, onValueChange = { query = it }, singleLine = true,
-        label = { Text(page.title + " · " + rows.size) },
+        label = { Text(page.title + " · " + rows.size + if (page.entries.firstOrNull()?.key?.kind == PageKind.Devices) " брендов" else " моделей") },
+        placeholder = { Text(if (page.entries.firstOrNull()?.key?.kind == PageKind.Devices) "Найти производителя" else "Найти модель") },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
         trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
             Icon(painterResource(R.drawable.ic_close), "Очистить")

@@ -15,13 +15,15 @@ class QmsTest {
         val key = qmsPage()
         val html = """
             <div class="list-group"><a class="list-group-item" href="?act=qms&amp;mid=21">
-            <div class="bage">(2)</div><img src="/avatar.png" title="Собеседник"></a></div>
+            <time>Сегодня, 15:43</time><div class="bage">(2)</div><img src="/avatar.png" title="Собеседник"></a></div>
         """.trimIndent()
         val page = parser.parse(key, HtmlPage(key.url, html, 0)) as Page.Listing
         val contact = page.entries.single()
         assertEquals(qmsPage("21"), contact.key)
         assertEquals("Собеседник", contact.title)
         assertTrue(contact.unread)
+        assertEquals(2, contact.unreadCount)
+        assertEquals("Сегодня, 15:43", contact.metadata)
     }
 
     @Test

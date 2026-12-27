@@ -77,7 +77,8 @@ internal fun parseQms(doc: Document): Page? {
         val unread = if (targetThread == null) badge?.text().orEmpty().trim(' ', '(', ')').toIntOrNull() ?: 0
             else Regex("""\(\s*\d+\s*/\s*(\d+)\s*\)\s*$""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val title = if (targetThread == null) name else name.replace(Regex("""\s*\(\d+(?:\s*/\s*\d+)?\)\s*$"""), "")
-        Entry(key, title, metadata = if (targetThread == null) "" else badge?.text().orEmpty(),
+        val timestamp = item.selectFirst("time, .date")?.text().orEmpty()
+        Entry(key, title, metadata = if (targetThread == null) timestamp else badge?.text().orEmpty().ifBlank { timestamp },
             summary = if (unread > 0) "Новых сообщений: $unread" else "", unread = unread > 0, unreadCount = unread)
     }.distinctBy(Entry::key)
     val partner = member?.let { id ->

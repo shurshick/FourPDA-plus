@@ -98,6 +98,7 @@ class ReaderLiveTest {
             await("Android")
             click("QMS")
             awaitSelectedTab("QMS")
+            click("Форум")
             click("Упоминания")
             awaitSelectedTab("Упоминания")
             click("История")
@@ -121,7 +122,7 @@ class ReaderLiveTest {
             val where = Site.link(actual.url, actual.url)!!.newBuilder().fragment("entry$post").build().toString()
             app.history.put(TopicVisit(account.id, id, item.entry.title, where, System.currentTimeMillis()))
             instrument.uiAutomation.waitForIdle(400, 8000)
-            tapVisibleLabel(item.entry.title)
+            click(item.entry.title)
             await("Действия с сообщением")
             awaitPostAtTop(post)
             Log.i("ForumControls", "Favorite card opened saved post $post with the default opening behavior")
@@ -134,7 +135,7 @@ class ReaderLiveTest {
             tapVisibleLabel("К первому сообщению")
             withTimeout(5_000) { app.preferences.favoriteOpening().first { it == FavoriteOpening.First } }
             click("Избранное")
-            tapVisibleLabel(item.entry.title)
+            click(item.entry.title)
             await("Действия с сообщением")
             awaitPostAtTop(first)
             Log.i("ForumControls", "Favorite card honored the explicit first-post setting")
@@ -262,6 +263,7 @@ class ReaderLiveTest {
             app.startActivity(Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             click("Форум")
+            awaitSelectedTab("Форум")
             click("История")
             click(saved.title)
             await("Действия с сообщением")
@@ -383,12 +385,13 @@ class ReaderLiveTest {
         app.auth.restore()
         requireNotNull(app.auth.account.value) { "This check needs a signed-in 4PDA session" }
         open(PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=1116225"))
-        await("Вложения")
+        await("Вкладки")
         await("Найти на странице")
         click("Меню темы")
+        await("Вложения темы")
         await("Ответить")
         await("Избранное")
-        await("Заметки темы")
+        await("Заметки темы  ›")
         await("Поиск по теме")
         back()
         await("Первая страница")
@@ -400,6 +403,7 @@ class ReaderLiveTest {
         click("Отмена")
         click("Первая страница")
         await("#1")
+        instrument.uiAutomation.waitForIdle(500, 8000)
         tapVisibleLabel("Действия с сообщением")
         await("Ссылка на сообщение")
         await("Заметка")
@@ -434,8 +438,7 @@ class ReaderLiveTest {
 
         try {
             open(key)
-            await("Ответить")
-            click("Меню темы")
+            await("Быстрый ответ")
             click("Быстрый ответ")
             await("Развернуть редактор")
             val editor = awaitMatching("message editor", ::isEditor)
@@ -459,10 +462,11 @@ class ReaderLiveTest {
             await(fileName)
             click("Меню редактора")
             click("Сохранить черновик")
-            await("Ответить")
+            await("Быстрый ответ")
             val saved = requireNotNull(app.drafts.get(account.id, draftKey))
             check(saved.body == expectedBody)
             check(saved.attachmentUri != null)
+            click("Меню темы")
             click("Ответить")
             await(fileName)
             click("Предпросмотр")
@@ -471,7 +475,7 @@ class ReaderLiveTest {
             click("Убрать файл")
             click("Меню редактора")
             click("Сохранить черновик")
-            await("Ответить")
+            await("Быстрый ответ")
             val updated = requireNotNull(app.drafts.get(account.id, draftKey))
             check(updated.body == saved.body && updated.attachmentUri == null)
             evaluateTopic("document.querySelector('.post-actions a[href*=fp_nick]').scrollIntoView({block:'center'})")
@@ -482,7 +486,7 @@ class ReaderLiveTest {
             }
             click("Меню редактора")
             click("Сохранить черновик")
-            await("Ответить")
+            await("Быстрый ответ")
             val addressed = requireNotNull(app.drafts.get(account.id, draftKey))
             check(addressed.body.startsWith(expectedBody + "\n[b]"))
         } finally {
@@ -600,9 +604,9 @@ class ReaderLiveTest {
         app.auth.restore()
         requireNotNull(app.auth.account.value)
         open(PageKey(PageKind.Topic, Site.HOME + "forum/index.php?showtopic=1116225"))
-        await("Ответить")
+        await("Быстрый ответ")
         click("Следующая страница")
-        awaitMatching("second topic page") { it.text?.toString()?.matches(Regex("2 из [0-9]+|Страница 2")) == true }
+        awaitMatching("second topic page") { it.text?.toString()?.matches(Regex("Стр. 2 / [0-9]+|Стр. 2|2 из [0-9]+|Страница 2")) == true }
 
         click("Меню темы")
         click("Сохранить страницу")
@@ -646,9 +650,7 @@ class ReaderLiveTest {
             repeat(5) { if (findMatching(3) { it.matches("Настройки") && it.isVisibleToUser } == null) back() }
             click("Настройки")
             click("Сохранённые страницы")
-            click("Открыть HTML")
-            if (findMatching(6) { it.matches(fileName) && it.isVisibleToUser } == null) chooseDownloads()
-            click(fileName)
+            clickMatching("saved topic") { it.text?.toString()?.contains("POCO F8 Ultra") == true }
             awaitMatching("offline topic title") { it.isVisibleToUser && it.text?.toString() == document.title() }
             await("Открыть на 4PDA")
             Log.i("ReaderLive", "Opened the exported HTML in the offline reader")
@@ -702,6 +704,36 @@ class ReaderLiveTest {
         }
     }
 
+    @Test fun opensHomeSections(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("home4pda") == "true")
+        app.startActivity(Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        await("Мой 4PDA")
+        await("Все новости")
+        click("Все новости")
+        await("Новости")
+        click("Назад")
+        await("Мой 4PDA")
+        click("DevDB")
+        await("Назад")
+        await("Смартфоны")
+        click("Назад")
+        await("Мой 4PDA")
+        click("QMS")
+        awaitSelectedTab("QMS")
+        click("Избранное")
+        click("Заметки")
+        await("Добавить заметку")
+        click("Назад")
+        awaitSelectedTab("Избранное")
+        click("Сохранённые страницы")
+        await("Открыть HTML")
+        click("Назад")
+        awaitSelectedTab("Избранное")
+        click("Главная")
+        await("Мой 4PDA")
+    }
+
     @Test fun browsesDevicesInTabsAndReadsNews(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("devices4pda") == "true")
         val http = SiteHttp()
@@ -722,6 +754,7 @@ class ReaderLiveTest {
         app.startActivity(Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         click("DevDB")
+        await("Назад")
         click("Смартфоны")
         fun filter(value: String) {
             val editor = awaitMatching("catalog search", ::isEditor)
@@ -742,7 +775,6 @@ class ReaderLiveTest {
         }
         evaluateTopic("document.querySelector('.overview a').click()")
         click("Закрыть фото")
-        click("Меню страницы")
         click("Вкладки")
         click("Новая вкладка")
         click("Настройки")
@@ -852,7 +884,9 @@ class ReaderLiveTest {
             if (predicate(node)) return node
             return (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::find) }
         }
-        repeat(attempts) {
+        repeat(attempts) { attempt ->
+            // After a root navigation Compose can reuse the same window and Android serves stale nodes.
+            if (attempt > 0 && android.os.Build.VERSION.SDK_INT >= 33) instrument.uiAutomation.clearCache()
             val root = instrument.uiAutomation.rootInActiveWindow
             val match = root?.let(::find)
             if (match != null) return match

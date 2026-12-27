@@ -43,7 +43,7 @@ a.post-reputation {
   font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: .14em;
 }
 a.post-menu {
-  display: grid; place-items: center; align-self: start; width: 44px; min-height: 44px;
+  display: grid; place-items: center; align-self: start; width: 44px; min-height: 48px;
   border-radius: 8px; color: var(--post-muted); font-size: 1.45rem; line-height: 1;
   text-decoration: none;
 }
@@ -76,7 +76,7 @@ a.post-menu:focus-visible { outline-offset: -3px }
 .post-text pre { overflow-x: auto; white-space: pre-wrap }
 .post-actions { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0 3px; border-top: 1px solid var(--post-line) }
 .post-actions a {
-  display: inline-flex; align-items: center; justify-content: center; flex: 1 0 auto; min-height: 44px; padding: 0 5px;
+  display: inline-flex; align-items: center; justify-content: center; flex: 1 0 auto; min-height: 48px; padding: 0 5px;
   font-size: .82rem; font-weight: 650; text-decoration: none; border-radius: 6px;
 }
 .post-actions a:active { background: var(--post-header) }

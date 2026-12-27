@@ -245,10 +245,16 @@ internal fun FavoritesScreen(
                 }
                 items(ordered, key = Favorite::id) { item ->
                     var menu by remember { mutableStateOf(false) }
-                    val summary = if (item.pinned) listOf("Закреплено", item.entry.summary)
-                        .filter(String::isNotBlank).joinToString(" · ") else item.entry.summary
+                    val description = item.entry.summary
+                    val brief = description.substringAfterLast(" > ").substringAfterLast(" › ")
+                    val summary = if (item.pinned) listOf("Закреплено", brief)
+                        .filter(String::isNotBlank).joinToString(" · ") else brief
                     EntryRow(item.entry.copy(summary = summary), actions = {
                         TopicOverflow(item.entry.unread, menu, { menu = it }, enabled = !busy) {
+                            if (description.isNotBlank()) DropdownMenuItem(
+                                text = { Text(description, style = MaterialTheme.typography.bodySmall) },
+                                onClick = {}, enabled = false,
+                            )
                             if (item.entry.key.kind == PageKind.Topic) {
                                 MenuAction("В новой вкладке", { menu = false }) { tabs.open(item.entry.key) }
                                 MenuAction("Первое сообщение", { menu = false }) { open(item.entry.key) }

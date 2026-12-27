@@ -1,6 +1,17 @@
 package io.github.shurshick.fourpdaplus.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import io.github.shurshick.fourpdaplus.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -28,15 +39,24 @@ internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey)
     val scope = rememberCoroutineScope()
     var clear by remember { mutableStateOf(false) }
     LazyColumn {
-
         if (visits.isEmpty()) item { Text("Здесь появятся прочитанные темы", Modifier.padding(20.dp)) }
         if (visits.isNotEmpty()) item {
-            TextButton(onClick = { clear = true }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Очистить историю") }
+            var menu by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Недавние темы · " + visits.size, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(painterResource(R.drawable.ic_more_vert), "Управление историей")
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Очистить историю") }, onClick = { menu = false; clear = true })
+                    }
+                }
+            }
         }
         items(visits, key = { it.topic }) { visit ->
             val link = PageKey(PageKind.Topic, visit.url)
-            val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-                .format(java.util.Date(visit.openedAt))
+            val date = visitDate(visit.openedAt)
             EntryRow(Entry(link, visit.title, metadata = date)) { open(link) }
         }
     }
@@ -48,4 +68,12 @@ internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey)
         },
         dismissButton = { TextButton(onClick = { clear = false }) { Text("Отмена") } },
     )
+}
+
+@Composable
+internal fun visitDate(time: Long): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val date = java.util.Date(time)
+    return java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.forLanguageTag("ru")).format(date) +
+        " · " + android.text.format.DateFormat.getTimeFormat(context).format(date)
 }

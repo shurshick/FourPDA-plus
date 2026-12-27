@@ -101,8 +101,9 @@ internal fun ProfileScreen(
         if (profile.personal.isNotEmpty()) item {
             ProfileBlock("Личные данные") { profile.personal.forEach { FieldRow(it, onLink) } }
         }
-        if (profile.contacts.isNotEmpty()) item {
-            ProfileBlock("Контакты") { ProfileLinks(profile.contacts, onLink) }
+        val contacts = profile.contacts.filterNot { it.label.equals("QMS", ignoreCase = true) }
+        if (contacts.isNotEmpty()) item {
+            ProfileBlock("Контакты") { ProfileLinks(contacts, onLink) }
         }
         if (profile.devices.isNotEmpty()) item {
             ProfileBlock("Устройства") { profile.devices.forEach { FieldRow(it, onLink) } }

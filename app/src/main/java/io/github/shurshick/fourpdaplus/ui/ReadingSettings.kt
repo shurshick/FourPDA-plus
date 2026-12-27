@@ -27,6 +27,8 @@ internal data class Reading(
     val keepAwake: Boolean = false,
     val volumeScroll: Boolean = false,
     val chatInterval: Int = 15,
+    val showRecent: Boolean = true,
+    val start: Section = Section.News,
 )
 
 internal val LocalReading = staticCompositionLocalOf { Reading() }
@@ -36,12 +38,15 @@ private val images = booleanPreferencesKey("reading.images")
 private val compact = booleanPreferencesKey("news.compact")
 internal val chatInterval = intPreferencesKey("qms.interval")
 private val volume = booleanPreferencesKey("reading.volumeScroll")
+private val recent = booleanPreferencesKey("home.recent")
+private val startSection = stringPreferencesKey("home.section")
 private val awake = booleanPreferencesKey("reading.keepAwake")
 
 internal fun android.content.Context.readingSettings() = preferences.data.map {
     Reading((it[zoom] ?: 100).coerceIn(80, 160), it[avatars] ?: true, it[images] ?: true,
         it[compact] ?: true, it[awake] ?: false, it[volume] ?: false,
-        it[chatInterval]?.takeIf { value -> value in listOf(0, 15, 30, 60) } ?: 15)
+        it[chatInterval]?.takeIf { value -> value in listOf(0, 15, 30, 60) } ?: 15, it[recent] ?: true,
+        Section.entries.firstOrNull { section -> section.name == it[startSection] } ?: Section.News)
 }.catch { if (it is IOException) emit(Reading()) else throw it }
 
 @Composable
@@ -75,6 +80,24 @@ internal fun ReadingSettings() {
                 }
             }
         }
+        item {
+            var choose by remember { mutableStateOf(false) }
+            TextButton(onClick = { choose = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text("При запуске · " + current.start.title)
+            }
+            if (choose) AlertDialog(
+                onDismissRequest = { choose = false }, title = { Text("При запуске") },
+                text = { Column {
+                    Section.entries.forEach { section ->
+                        TextButton(onClick = { change { it[startSection] = section.name }; choose = false }) {
+                            RadioButton(selected = section == current.start, onClick = null)
+                            Text(section.title, Modifier.padding(start = 10.dp))
+                        }
+                    }
+                } }, confirmButton = { TextButton(onClick = { choose = false }) { Text("Закрыть") } },
+            )
+        }
+        item { Option("Недавние темы на главной", current.showRecent) { value -> change { it[recent] = value } } }
         item { Option("Компактные новости", current.compactNews) { value -> change { it[compact] = value } } }
         item { Option("Аватары в темах", current.avatars) { value -> change { it[avatars] = value } } }
         item { Option("Изображения в ленте, DevDB и при чтении", current.images) { value -> change { it[images] = value } } }
@@ -83,7 +106,7 @@ internal fun ReadingSettings() {
         } }
         item { Option("Не гасить экран при чтении", current.keepAwake) { value -> change { it[awake] = value } } }
         item { TextButton(modifier = Modifier.padding(horizontal = 8.dp), onClick = {
-            change { it.remove(zoom); it.remove(avatars); it.remove(images); it.remove(compact); it.remove(awake); it.remove(volume) }
+            change { it.remove(zoom); it.remove(avatars); it.remove(images); it.remove(compact); it.remove(awake); it.remove(volume); it.remove(recent); it.remove(startSection) }
         }) { Text("Сбросить настройки чтения") } }
     }
 }

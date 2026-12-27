@@ -82,6 +82,7 @@ import io.github.shurshick.fourpdaplus.data.FavoriteChange
 import io.github.shurshick.fourpdaplus.data.ForumAccount
 import io.github.shurshick.fourpdaplus.data.FetchResult
 import io.github.shurshick.fourpdaplus.data.forumHome
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import io.github.shurshick.fourpdaplus.data.AttachmentDownloader
 import io.github.shurshick.fourpdaplus.data.SiteHttp
@@ -99,10 +100,10 @@ import java.io.IOException
 import kotlinx.coroutines.launch
 
 internal enum class Section(val title: String, val icon: Int) {
-    News("Новости", R.drawable.ic_news),
+    News("Главная", R.drawable.ic_news),
     Forum("Форум", R.drawable.ic_forum),
     Favorites("Избранное", R.drawable.ic_favorites),
-    Devices("DevDB", R.drawable.category_devices),
+    Qms("QMS", R.drawable.ic_chat),
     Settings("Настройки", R.drawable.ic_settings),
 }
 
@@ -145,7 +146,20 @@ private fun TabContent(
 ) {
     val nav = rememberNavController()
     val tabs = LocalTabs.current
-    LaunchedEffect(nav) { initial?.let { nav.openPage(it) } }
+    var started by rememberSaveable { mutableStateOf(false) }
+    val firstPage = remember { initial }
+    LaunchedEffect(nav) {
+        if (!started) {
+            started = true
+            if (firstPage != null) nav.openPage(firstPage)
+            else if (incoming.value == null) {
+                val start = app.readingSettings().first().start
+                if (start != Section.News && nav.currentDestination?.route == Section.News.name) {
+                    nav.navigate(start.name) { launchSingleTop = true }
+                }
+            }
+        }
+    }
     val openingFlow = remember(app) { app.preferences.favoriteOpening() }
     val favoriteOpening by openingFlow.collectAsStateWithLifecycle(FavoriteOpening.Resume)
     val incomingPage by incoming.collectAsStateWithLifecycle()
@@ -175,7 +189,9 @@ private fun TabContent(
     val attachmentsOwnBar = route == "attachments/{topic}" || route == "file/{url}"
     val compactReader = pageKind in setOf(PageKind.Topic.name, PageKind.Article.name, PageKind.Device.name, PageKind.Rules.name) ||
         pageKind == PageKind.Qms.name && current?.arguments?.getString("url")?.let(::qmsThreadUrl) == true
-    val toolbarTitle = section?.title ?: when (route) {
+    val toolbarTitle = if (section == Section.News) "Мой 4PDA" else section?.title ?: when (route) {
+        "devices" -> "DevDB"
+        "feed" -> "Новости"
         "account" -> "Аккаунт 4PDA"
         "alerts" -> "Уведомления"
         "notes?topic={topic}&title={title}" -> "Заметки"
@@ -240,10 +256,18 @@ private fun TabContent(
         },
         dismissButton = { TextButton(onClick = { markAll = false }) { Text("Отмена") } },
     )
+    val wide = windowWidthDp() >= 680
+    val switch: (Section) -> Unit = { destination ->
+        if (section != destination) nav.navigate(destination.name) {
+            popUpTo(Section.News.name) { saveState = true }
+            launchSingleTop = true
+            restoreState = destination != Section.News
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
+            if (route?.startsWith("quick/") != true && !compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
                 title = { Text(toolbarTitle, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -253,8 +277,16 @@ private fun TabContent(
                     }
                 },
                 actions = {
+                    if (section == Section.News) {
+                        IconButton(onClick = { nav.navigate("devices") }) {
+                            Icon(painterResource(R.drawable.ic_device), "DevDB", Modifier.size(22.dp))
+                        }
+                        IconButton(onClick = { nav.openPage(Site.mentions) }) {
+                            Icon(painterResource(R.drawable.ic_notify), "Упоминания")
+                        }
+                    }
                     TabButton()
-                    if (section == Section.News) CategoryMenu { nav.openPage(it) }
+                    if (route == "feed" || section == Section.News) CategoryMenu { nav.openPage(it) }
                     if (section == Section.Forum) {
                         IconButton(onClick = { nav.navigate("search/0/0") }) {
                             Icon(painterResource(R.drawable.ic_search), "Поиск")
@@ -289,36 +321,25 @@ private fun TabContent(
             )
         },
         bottomBar = {
-            if (section != null) AppDock(section) { destination ->
-                if (section != destination) nav.navigate(destination.name) {
-                    popUpTo(Section.News.name) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
+            if (section != null && !wide) AppDock(section, switch)
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
-            NavHost(nav, Section.News.name, Modifier.widthIn(max = 840.dp).fillMaxSize(),
+            if (wide && section != null) AppRail(section, switch, Modifier.align(Alignment.TopStart))
+            NavHost(nav, Section.News.name, Modifier.padding(start = if (wide && section != null) 96.dp else 0.dp).widthIn(max = 760.dp).fillMaxSize(),
                 enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
                 popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None },
             ) {
-                composable(Section.News.name) { RemotePage(app, Site.allNews, nav, openExternal) }
-                composable(Section.Devices.name) {
-                    LazyColumn {
-                        items(io.github.shurshick.fourpdaplus.data.deviceTypes.keys.toList()) { type ->
-                            val icon = when (type) {
-                                "phones" -> R.drawable.category_phone
-                                "smartwatch" -> R.drawable.category_watch
-                                "ebook" -> R.drawable.ic_news
-                                else -> R.drawable.category_devices
-                            }
-                            CatalogRow(io.github.shurshick.fourpdaplus.data.deviceTypes.getValue(type), "",
-                                leading = { Icon(painterResource(icon), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary) }) {
-                                nav.openPage(PageKey(PageKind.Devices, Site.HOME + "devdb/$type/all"))
-                            }
-                        }
-                    }
+                composable(Section.News.name) {
+                    RemotePage(app, Site.allNews, nav, openExternal, home = {
+                        HomeHeader(app.history, account?.id ?: "guest", { nav.openPage(it) },
+                            { nav.navigate("history") }, { nav.navigate("feed") })
+                    })
+                }
+                composable("feed") { RemotePage(app, Site.allNews, nav, openExternal) }
+                composable(Section.Qms.name) { RemotePage(app, qmsPage(), nav, openExternal, account, favorites) }
+                composable("devices") {
+                    DeviceCatalog(nav)
                 }
                 composable(Section.Forum.name) {
                     var tab by rememberSaveable { mutableStateOf(ForumTab.Sections) }
@@ -328,7 +349,7 @@ private fun TabContent(
                         forumState.SaveableStateProvider(tab.name) {
                             when (tab) {
                                 ForumTab.Sections -> Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) })
-                                ForumTab.Qms -> RemotePage(app, qmsPage(), nav, openExternal, account, favorites)
+                                ForumTab.Devices -> DeviceCatalog(nav)
                                 ForumTab.Mentions -> RemotePage(app, Site.mentions, nav, openExternal, account, favorites)
                                 ForumTab.History -> HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
                             }
@@ -336,18 +357,21 @@ private fun TabContent(
                     }
                 }
                 composable(Section.Favorites.name) {
-                    FavoritesScreen(favorites, { nav.navigate("account") }, { nav.openPage(it) }, openExternal,
-                        { nav.navigate("attachments/$it") },
-                        { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
-                        { sharePage(context, it) },
-                        { topic, title -> nav.openNotes(topic, title) },
-                        openFavorite = { item ->
-                            scope.launch {
-                                val saved = if (favoriteOpening == FavoriteOpening.Resume) app.savedTopic(account, item.entry.key) else null
-                                nav.openPage(favoriteOpening.destination(item, saved))
-                            }
-                        },
-                    )
+                    Column {
+                        LibraryLinks({ nav.navigate("notes") }, { nav.navigate("offline") })
+                        FavoritesScreen(favorites, { nav.navigate("account") }, { nav.openPage(it) }, openExternal,
+                            { nav.navigate("attachments/$it") },
+                            { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
+                            { sharePage(context, it) },
+                            { topic, title -> nav.openNotes(topic, title) },
+                            openFavorite = { item ->
+                                scope.launch {
+                                    val saved = if (favoriteOpening == FavoriteOpening.Resume) app.savedTopic(account, item.entry.key) else null
+                                    nav.openPage(favoriteOpening.destination(item, saved))
+                                }
+                            },
+                        )
+                    }
                 }
                 dialog("quick/{forum}/{topic}", dialogProperties = DialogProperties(
                     usePlatformDefaultWidth = false, dismissOnClickOutside = false, dismissOnBackPress = false,
@@ -367,7 +391,8 @@ private fun TabContent(
                             Surface(Modifier.fillMaxWidth().fillMaxHeight(if (full) 1f else .68f),
                                 shape = if (full) androidx.compose.ui.graphics.RectangleShape else MaterialTheme.shapes.large) {
                                 PostEditorScreen(viewModel(key = "reply-"+user.http.hashCode(), factory = factory),
-                                    { nav.popBackStack() }, expand = if (full) null else ({ full = true })) { page ->
+                                    { nav.popBackStack() }, expand = if (full) null else ({ full = true }),
+                                    topicTitle = app.topicTitle(user.id, target.topic)) { page ->
                                     nav.popBackStack()
                                     nav.openPage(page)
                                 }
@@ -394,7 +419,7 @@ private fun TabContent(
                             initializer { EditorModel(target, activeAccount, PostComposer(accountHttp), app.drafts, context.contentResolver) }
                         }
                         PostEditorScreen(viewModel(key = "editor-${activeAccount.http.hashCode()}", factory = factory),
-                            { nav.popBackStack() }) { page ->
+                            { nav.popBackStack() }, topicTitle = app.topicTitle(activeAccount.id, target.topic)) { page ->
                             nav.popBackStack()
                             nav.openPage(page)
                         }
@@ -459,7 +484,7 @@ private fun TabContent(
                 }
                 composable("reading") { ReadingSettings() }
                 composable("offline") {
-                    OfflinePageScreen { href ->
+                    OfflinePageScreen(account?.id ?: "guest") { href ->
                         val page = Site.link(Site.HOME, href)?.let(Site::destination)
                         if (page == null) openExternal(href) else nav.openPage(page)
                     }
@@ -517,7 +542,7 @@ private fun NavController.openNotes(topic: String, title: String) {
 
 private fun NavController.openPage(key: PageKey) {
     if (key.kind == PageKind.Devices && key.url == Site.HOME + "devdb/") {
-        navigate(Section.Devices.name) { launchSingleTop = true }
+        navigate("devices") { launchSingleTop = true }
         return
     }
     if (key.kind == PageKind.Attachment) {
@@ -557,6 +582,7 @@ private fun RemotePage(
     account: ForumAccount? = null,
     favorites: FavoritesModel? = null,
     drafts: QmsDrafts? = null,
+    home: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -589,7 +615,7 @@ private fun RemotePage(
     }
     PageScreen(
         viewModel(key = "page-${active?.http?.hashCode()}-${key.url}", factory = factory), key, { nav.openPage(it) }, openExternal,
-        back = { nav.closeReader(key) },
+        owner = account?.id ?: "guest", home = home, back = { nav.closeReader(key) },
         quickReply = active?.let { { forum, topic -> nav.navigate("quick/$forum/$topic") } },
         openAttachments = { nav.navigate("attachments/$it") },
         openFile = { nav.navigate("file/${Uri.encode(it.url.toString())}") },
@@ -633,6 +659,12 @@ private fun RemotePage(
 private suspend fun FourPdaApp.resumeTopic(account: ForumAccount?, page: PageKey): PageKey =
     savedTopic(account, page) ?: page
 
+@Composable
+private fun FourPdaApp.topicTitle(owner: String, topic: String?): String? =
+    androidx.compose.runtime.produceState<String?>(null, owner, topic) {
+        value = if (topic == null) null else try { history.get(owner, topic)?.title } catch (_: SQLiteException) { null }
+    }.value
+
 private suspend fun FourPdaApp.savedTopic(account: ForumAccount?, page: PageKey): PageKey? {
     val topic = topicId(page.url) ?: return null
     val saved = try { history.get(account?.id ?: "guest", topic) } catch (_: SQLiteException) { null }
@@ -645,7 +677,7 @@ private fun sharePage(context: Context, page: PageKey) {
     context.startActivity(Intent.createChooser(action, "Поделиться ссылкой"))
 }
 
-private val categories = listOf(
+internal val categories = listOf(
     "Смартфоны" to "tag/smartphones/",
     "Ноутбуки" to "tag/laptops/",
     "Аудио" to "tag/audio/",
@@ -675,7 +707,8 @@ private fun CategoryMenu(open: (PageKey) -> Unit) {
     Box {
         IconButton(onClick = { expanded = true }) { Icon(painterResource(R.drawable.ic_category), "Категории новостей") }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            categories.forEach { (label, path) ->
+            categories.forEachIndexed { index, (label, path) ->
+                if (index in listOf(5, 12, 17)) androidx.compose.material3.HorizontalDivider()
                 DropdownMenuItem(text = { Text(label) }, onClick = {
                     expanded = false
                     open(PageKey(PageKind.Feed, Site.HOME + path))
@@ -801,4 +834,22 @@ private fun PreferencesList(
         },
         confirmButton = { TextButton(onClick = { showThemes = false }) { Text("Закрыть") } },
     )
+}
+
+@Composable
+private fun DeviceCatalog(nav: NavController) {
+    LazyColumn {
+        items(io.github.shurshick.fourpdaplus.data.deviceTypes.keys.toList()) { type ->
+            val icon = when (type) {
+                "phones" -> R.drawable.category_phone
+                "smartwatch" -> R.drawable.category_watch
+                "ebook" -> R.drawable.ic_news
+                else -> R.drawable.category_devices
+            }
+            CatalogRow(io.github.shurshick.fourpdaplus.data.deviceTypes.getValue(type), "",
+                leading = { Icon(painterResource(icon), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary) }) {
+                nav.openPage(PageKey(PageKind.Devices, Site.HOME + "devdb/$type/all"))
+            }
+        }
+    }
 }

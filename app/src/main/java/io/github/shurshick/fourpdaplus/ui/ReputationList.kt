@@ -40,7 +40,7 @@ internal fun ReputationList(
     val oldest = url.queryParameter("order") == "asc"
     LazyColumn {
         item {
-            Title(page.title)
+            Title(page.title.substringAfter("участника ").substringAfter("пользователя ").trim())
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!outgoing, { if (outgoing) open(reputationPage(member, oldest = oldest)) }, { Text("Получена") })
                 FilterChip(outgoing, { if (!outgoing) open(reputationPage(member, outgoing = true, oldest = oldest)) }, { Text("Выдана") })

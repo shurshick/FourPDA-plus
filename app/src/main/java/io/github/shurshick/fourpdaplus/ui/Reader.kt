@@ -5,6 +5,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,8 +114,15 @@ internal fun Reader(
         .qms-sent header, .qms-sent a { color: $accentInk }
         """ else ""}
         .overview { display:flex; gap:12px; align-items:center; margin-bottom:16px }
-        .overview > div { flex:1 }
-        .overview img { width:22%; height:auto }
+        .overview > div { flex:1; min-width:0 }
+        .overview > a, .overview > img { flex:none; width:clamp(88px,26vw,104px) }
+        .overview img { display:block; height:auto; object-fit:contain; max-height:160px }
+        .overview > a img { width:100% }
+        @media(max-width:360px) {
+            .overview { align-items:flex-start }
+            .overview .spec { display:block }
+            .spec span { display:block }
+        }
         .spec { display:grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap:8px;
           border-bottom:1px solid $line; padding:6px 0; font-size:.88rem }
         .spec span, .news-comment small, .user-review small { color:$muted }
@@ -130,122 +139,160 @@ internal fun Reader(
         </body></html>
     """.trimIndent()
     val document = ReaderDocument(html, followLatest, topicUrl)
-    AndroidView(
-        factory = { context ->
-            val web = object : WebView(context) {
-                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-                    val keepLatest = chat && oldh > h && h > 0 && computeVerticalScrollRange() - scrollY <= oldh
-                    super.onSizeChanged(w, h, oldw, oldh)
-                    if (keepLatest) post { if (tag != null) pageDown(true) }
+    var generation by remember(key) { mutableIntStateOf(0) }
+    var failed by remember(key) { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box(modifier) {
+        androidx.compose.runtime.key(generation) {
+            var visible by remember(document) { mutableStateOf(false) }
+            var slow by remember(document) { mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(document, visible) {
+                if (!visible) {
+                    kotlinx.coroutines.delay(8000)
+                    slow = true
                 }
-            }.apply {
-                // Only app-owned scroll commands execute. The document CSP blocks scripts.
-                settings.javaScriptEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
-            SwipeRefreshLayout(context).apply {
-                addView(web)
-                tag = web
-                setOnRefreshListener { refresh?.invoke() }
-            }
-        },
-        modifier = modifier.semantics {
-            if (onRefresh != null) customActions = listOf(CustomAccessibilityAction("Обновить") {
-                onRefresh()
-                true
-            })
-        },
-        onRelease = { container ->
-            val web = container.tag as WebView
-            web.tag = null
-            web.setOnScrollChangeListener(null)
-            ready(null)
-            container.removeView(web)
-            web.destroy()
-        },
-        update = { container ->
-            container.isEnabled = onRefresh != null
-            container.setColorSchemeColors(colors.primary.toArgb())
-            container.setProgressBackgroundColorSchemeColor(colors.surfaceContainerHigh.toArgb())
-            container.isRefreshing = refreshing
-            val view = container.tag as WebView
-            view.keepScreenOn = reading.keepAwake
-            val previous = view.tag as? ReaderDocument
-            if (previous != document) {
-                val offset = scroll
-                val bottom = chat && (offset < 0 || (previous != null &&
-                    (followLatest != previous.followLatest || !view.canScrollVertically(1))))
-                val target = (page.target ?: postTarget(key.url))?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-                view.tag = document
-                view.setBackgroundColor(background)
-                view.setOnScrollChangeListener(null)
-                view.settings.blockNetworkImage = !reading.images
-                view.webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-                            override fun onComplete(requestId: Long) {
-                                if (view.tag !== document) return
-                                view.evaluateJavascript("""
-                                    for (const img of document.images) {
-                                        if (img.closest('a,summary') || !img.src.startsWith('https://')) continue;
-                                        const link = document.createElement('a');
-                                        link.href = img.src;
-                                        link.setAttribute('aria-label', img.alt || 'Открыть изображение');
-                                        img.replaceWith(link);
-                                        link.appendChild(img);
-                                    }
-                                """.trimIndent(), null)
-                                var scrolledAt = 0L
-                                var savedPost = target
-                                val location = document.topicUrl
-                                val rememberPost = Runnable {
-                                    if (location != null && view.tag === document) {
-                                        val time = scrolledAt
-                                        view.evaluateJavascript(VISIBLE_TOPIC_POST) { result ->
-                                            val post = result.orEmpty().removeSurrounding("\"")
-                                            if (view.tag === document && post != savedPost && topicPostId.matches(post)) {
-                                                savedPost = post
-                                                visiblePost(location, post, time)
+            if (!failed) AndroidView(
+                factory = { context ->
+                    val web = object : WebView(context) {
+                        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                            val keepLatest = chat && oldh > h && h > 0 && computeVerticalScrollRange() - scrollY <= oldh
+                            super.onSizeChanged(w, h, oldw, oldh)
+                            if (keepLatest) post { if (tag != null) pageDown(true) }
+                        }
+                    }.apply {
+                        // Only app-owned scroll commands execute. The document CSP blocks scripts.
+                        settings.javaScriptEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    }
+                    SwipeRefreshLayout(context).apply {
+                        addView(web)
+                        tag = web
+                        setOnRefreshListener { refresh?.invoke() }
+                    }
+                },
+                modifier = Modifier.fillMaxSize().semantics {
+                    if (onRefresh != null) customActions = listOf(CustomAccessibilityAction("Обновить") {
+                        onRefresh()
+                        true
+                    })
+                },
+                onRelease = { container ->
+                    val web = container.tag as? WebView ?: return@AndroidView
+                    web.tag = null
+                    web.setOnScrollChangeListener(null)
+                    ready(null)
+                    container.removeView(web)
+                    web.destroy()
+                },
+                update = { container ->
+                    container.isEnabled = onRefresh != null
+                    container.setColorSchemeColors(colors.primary.toArgb())
+                    container.setProgressBackgroundColorSchemeColor(colors.surfaceContainerHigh.toArgb())
+                    container.isRefreshing = refreshing
+                    val view = container.tag as WebView
+                    view.keepScreenOn = reading.keepAwake
+                    val previous = view.tag as? ReaderDocument
+                    if (previous != document) {
+                        val offset = scroll
+                        val bottom = chat && (offset < 0 || (previous != null &&
+                            (followLatest != previous.followLatest || !view.canScrollVertically(1))))
+                        val target = (page.target ?: postTarget(key.url))?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                        view.tag = document
+                        view.setBackgroundColor(background)
+                        view.setOnScrollChangeListener(null)
+                        view.settings.blockNetworkImage = !reading.images
+                        view.webViewClient = object : WebViewClient() {
+                            @androidx.annotation.RequiresApi(26)
+                            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                                if (container.tag === view) {
+                                    container.tag = null
+                                    view.tag = null
+                                    container.removeView(view)
+                                    ready(null)
+                                    view.destroy()
+                                    failed = true
+                                }
+                                return true
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (view.tag !== document) return
+                                        view.evaluateJavascript("""
+                                            for (const img of document.images) {
+                                                if (img.closest('a,summary') || !img.src.startsWith('https://')) continue;
+                                                const link = document.createElement('a');
+                                                link.href = img.src;
+                                                link.setAttribute('aria-label', img.alt || 'Открыть изображение');
+                                                img.replaceWith(link);
+                                                link.appendChild(img);
+                                            }
+                                        """.trimIndent(), null)
+                                        var scrolledAt = 0L
+                                        var savedPost = target
+                                        val location = document.topicUrl
+                                        val rememberPost = Runnable {
+                                            if (location != null && view.tag === document) {
+                                                val time = scrolledAt
+                                                view.evaluateJavascript(VISIBLE_TOPIC_POST) { result ->
+                                                    val post = result.orEmpty().removeSurrounding("\"")
+                                                    if (view.tag === document && post != savedPost && topicPostId.matches(post)) {
+                                                        savedPost = post
+                                                        visiblePost(location, post, time)
+                                                    }
+                                                }
                                             }
                                         }
+                                        view.setOnScrollChangeListener { _, _, y, _, oldY ->
+                                            scroll = y
+                                            if (location != null && y != oldY) {
+                                                scrolledAt = System.currentTimeMillis()
+                                                view.removeCallbacks(rememberPost)
+                                                view.postDelayed(rememberPost, 250)
+                                            }
+                                        }
+                                        // Android WebView can report zero for viewport units inside a Compose-weighted view.
+                                        if (chat) view.evaluateJavascript(
+                                            "window.onresize = () => { document.body.style.minHeight = window.innerHeight + 'px'; }; window.onresize();",
+                                            null,
+                                        )
+                                        when {
+                                            bottom -> view.evaluateJavascript("window.scrollTo(0, document.body.scrollHeight)", null)
+                                            offset >= 0 -> view.scrollTo(0, offset)
+                                            target != null -> view.evaluateJavascript("document.getElementById('entry$target')?.scrollIntoView()", null)
+                                        }
+                                        visible = true
+                                        ready(view)
                                     }
-                                }
-                                view.setOnScrollChangeListener { _, _, y, _, oldY ->
-                                    scroll = y
-                                    if (location != null && y != oldY) {
-                                        scrolledAt = System.currentTimeMillis()
-                                        view.removeCallbacks(rememberPost)
-                                        view.postDelayed(rememberPost, 250)
-                                    }
-                                }
-                                // Android WebView can report zero for viewport units inside a Compose-weighted view.
-                                if (chat) view.evaluateJavascript(
-                                    "window.onresize = () => { document.body.style.minHeight = window.innerHeight + 'px'; }; window.onresize();",
-                                    null,
-                                )
-                                when {
-                                    bottom -> view.evaluateJavascript("window.scrollTo(0, document.body.scrollHeight)", null)
-                                    offset >= 0 -> view.scrollTo(0, offset)
-                                    target != null -> view.evaluateJavascript("document.getElementById('entry$target')?.scrollIntoView()", null)
-                                }
-                                ready(view)
+                                })
                             }
-                        })
-                    }
 
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                        if (!request.isForMainFrame) return true
-                        val link = request.url.toString()
-                        if (previewableImage(link)) photo = link else currentLink(link)
-                        return true
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                if (!request.isForMainFrame) return true
+                                val link = request.url.toString()
+                                if (previewableImage(link)) photo = link else currentLink(link)
+                                return true
+                            }
+                        }
+                        view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", key.url)
                     }
-                }
-                view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", key.url)
+                },
+            )
+            if (failed || !visible) {
+                if (failed || slow) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { failed = false; generation++ },
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
+                    ) {
+                        androidx.compose.material3.Text(if (failed) "Страница не отобразилась · Повторить" else "Открыть текст заново")
+                    }
+                } else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-        },
-    )
+        }
+    }
 }
 
 private fun Int.css(): String = "#" + (this and 0xFFFFFF).toString(16).padStart(6, '0')

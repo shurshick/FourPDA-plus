@@ -17,12 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun NewQmsDialog(sending: Boolean, error: String?, send: (String, String) -> Unit, close: () -> Unit) {
+internal fun NewQmsDialog(recipient: String, sending: Boolean, error: String?, send: (String, String) -> Unit, close: () -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { if (!sending) close() },
-        title = { Text("Новый диалог QMS") },
+        title = { Text("Новый диалог QMS · $recipient", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it.take(255) }, Modifier.fillMaxWidth(), enabled = !sending,
