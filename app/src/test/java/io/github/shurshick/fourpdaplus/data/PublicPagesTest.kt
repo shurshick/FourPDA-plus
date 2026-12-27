@@ -11,6 +11,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PublicPagesTest {
+    @Test fun newsPaginationKeepsEncodedQuery() {
+        val key = newsSearch(" планшет & tv ")
+        assertEquals("https://4pda.to/?s=%EF%EB%E0%ED%F8%E5%F2+%26+tv", key.url)
+        val results = FourPdaParser().parse(key, HtmlPage(key.url, news, 1)) as Page.Listing
+        assertEquals(key.url.replace("/?", "/page/2/?"), results.next?.url)
+        assertEquals(key, Site.destination(requireNotNull(Site.link(key.url,key.url))))
+        assertNull(FourPdaParser().parse(key, HtmlPage(key.url,"<title>Just a moment</title>",1)))
+        val empty = FourPdaParser().parse(key, HtmlPage(key.url,"<p>Ничего не найдено</p>",1)) as Page.Listing
+        assertTrue(empty.entries.isEmpty())
+    }
+
     @Test
     fun readsNewsAndNextPage() {
         val url = "https://4pda.to/"

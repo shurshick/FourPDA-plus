@@ -65,6 +65,7 @@ import io.github.shurshick.fourpdaplus.data.forumHome
 internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() -> Unit)? = null, topicTitle: String? = null, posted: (PageKey) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     var preview by rememberSaveable { mutableStateOf(false) }
+    val confirmPost = LocalReading.current.confirmPost
     var confirm by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -96,7 +97,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
                     modifier = Modifier.semantics { contentDescription = "Предпросмотр" },
                 ) { Icon(painterResource(R.drawable.ic_preview), null) }
                 IconButton(
-                    onClick = { keyboard?.hide(); confirm = true },
+                    onClick = { keyboard?.hide(); if (confirmPost) confirm = true else model.send() },
                     enabled = model.canSend(state),
                     modifier = Modifier.semantics { contentDescription = "Отправить" },
                 ) { Icon(painterResource(R.drawable.ic_send), null) }
@@ -176,6 +177,27 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
 @Composable
 private fun EditorTools(model: EditorModel, enabled: Boolean, attach: (() -> Unit)?) {
     var styles by remember { mutableStateOf(false) }
+    var argument by remember { mutableStateOf<String?>(null) }
+    argument?.let { tag ->
+        var value by remember { mutableStateOf("") }
+        val link = tag == "url"
+        val valid = value.isNotBlank() && ']' !in value && '[' !in value &&
+            (!link || okhttp3.HttpUrl.Companion.run { value.trim().toHttpUrlOrNull() }
+                ?.let { it.username.isEmpty() && it.password.isEmpty() } == true)
+        AlertDialog(
+            onDismissRequest = { argument = null },
+            title = { Text(if (link) "Адрес ссылки" else "Заголовок спойлера") },
+            text = { androidx.compose.material3.OutlinedTextField(
+                value, { value = it }, singleLine = true,
+                label = { Text(if (link) "https://" else "Заголовок") },
+            ) },
+            confirmButton = { TextButton(enabled = enabled && valid, onClick = {
+                model.format("$tag=${value.trim()}")
+                argument = null
+            }) { Text("Вставить") } },
+            dismissButton = { TextButton(onClick = { argument = null }) { Text("Отмена") } },
+        )
+    }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { model.format("b") }, enabled = enabled,
@@ -197,6 +219,8 @@ private fun EditorTools(model: EditorModel, enabled: Boolean, attach: (() -> Uni
                     "code" to "Код", "url" to "Ссылка", "img" to "Картинка").forEach { (tag, label) ->
                     MenuAction(label, { styles = false }) { model.format(tag) }
                 }
+                MenuAction("Спойлер с заголовком", { styles = false }) { argument = "spoiler" }
+                MenuAction("Ссылка с текстом", { styles = false }) { argument = "url" }
             }
         }
         if (attach != null) {

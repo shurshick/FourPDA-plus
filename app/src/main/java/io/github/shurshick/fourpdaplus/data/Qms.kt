@@ -91,6 +91,9 @@ internal fun parseQms(doc: Document): Page? {
         partner ?: if (member == null) "QMS" else "Диалоги QMS", entries, null,
         emptyMessage = if (member == null) "Контактов пока нет" else "Диалогов пока нет",
         qmsRecipient = partner?.takeIf { canStart },
+        removableThreads = doc.select("input[name^=thread-id]:not([disabled])").map {
+            it.attr("name").substringAfter('[').substringBefore(']')
+        }.toSet(),
     )
 }
 
@@ -107,7 +110,7 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
         }
         if (!row.hasClass("list-group-item")) continue
         val content = row.selectFirst(".msg-content") ?: continue
-        val id = row.selectFirst("input[name^=message-id]")?.attr("name")?.substringAfter('[')?.substringBefore(']')
+        val id = row.selectFirst("input[name^=message-id]:not([disabled])")?.attr("name")?.substringAfter('[')?.substringBefore(']')
         val outgoing = row.hasClass("our-message")
         messages.add(QmsMessage(id.orEmpty(), content.text(), outgoing))
         val section = output.appendElement("section").attr("id", "entry${messages.size}").addClass("qms-message")
@@ -139,6 +142,46 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
                 .addTags("section", "header").addAttributes("section", "id", "class").addAttributes("p", "class")
         .removeProtocols("img", "src", "http"))
     val title = doc.selectFirst(".navbar-title, .nav-text")?.text().orEmpty().ifBlank { "Диалог QMS" }
-    val reader = Page.Reader(title, html, target = messages.size.takeIf { it > 0 }?.toString())
+    val files = output.select("a[href], img[src]").mapNotNull { node ->
+        val source = if (node.tagName() == "img") "src" else "href"
+        attachmentLink(doc.location(), node.attr(source), "")?.url?.toString()
+    }.distinct()
+    val reader = Page.Reader(title, html, target = messages.size.takeIf { it > 0 }?.toString(), pageFiles = files)
     return Page.QmsChat(reader, messages, doc.selectFirst("textarea[name=message]") != null)
+}
+
+internal data class QmsRemoval(val id: String, val label: String, val thread: Boolean)
+
+internal fun Page.removableItems(): List<QmsRemoval> = when (this) {
+    is Page.Listing -> entries.mapNotNull { item ->
+        val url = Site.link(item.key.url, item.key.url) ?: return@mapNotNull null
+        val id = url.queryParameter("t") ?: return@mapNotNull null
+        if (item.key.kind != PageKind.Qms || id !in removableThreads) return@mapNotNull null
+        QmsRemoval(id, item.title, true)
+    }
+    is Page.QmsChat -> messages.mapNotNull { msg ->
+        if ((msg.id.toLongOrNull() ?: 0) <= 0) return@mapNotNull null
+        val who = if (msg.outgoing) "Вы" else "Собеседник"
+        QmsRemoval(msg.id, "$who · " + msg.text.ifBlank { "Вложение №${msg.id}" }.take(200), false)
+    }
+    else -> emptyList()
+}
+
+internal fun qmsRemovalRequest(key: PageKey, item: QmsRemoval): Pair<String, FormBody>? {
+    if (key.kind != PageKind.Qms || !item.id.matches(Regex("[1-9][0-9]{0,18}"))) return null
+    val current = Site.link(key.url, key.url) ?: return null
+    if (Site.destination(current) != key) return null
+    val mid = current.queryParameter("mid") ?: return null
+    val thread = current.queryParameter("t")
+    if (item.thread != (thread == null)) return null
+    val target = current.newBuilder().addQueryParameter("xhr", "body").addQueryParameter("do", "1").build()
+    val body = FormBody.Builder().add("message", "")
+    if (thread == null) {
+        body.add("action", "delete-threads").add("thread-id[${item.id}]", item.id).add("title", "")
+    } else {
+        body.add("act", "qms").add("mid", mid).add("t", thread).add("xhr", "body").add("do", "1")
+            .add("action", "delete-messages").add("message-id[${item.id}]", item.id)
+            .add("forward-messages-username", "").add("forward-thread-username", "")
+    }
+    return target.toString() to body.build()
 }

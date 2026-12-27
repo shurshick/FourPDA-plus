@@ -19,6 +19,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.IOException
 
+internal enum class ReadingFont(val label: String, val css: String) {
+    Default("Системный", "system-ui, sans-serif"), Serif("С засечками", "serif"),
+    Mono("Моноширинный", "monospace")
+}
+
+internal enum class Accent(val label: String) {
+    Teal("Бирюзовый"), Blue("Синий"), Purple("Фиолетовый"), Amber("Янтарный")
+}
+
+internal enum class ScreenRotation(val label: String) {
+    Auto("Как в системе"), Portrait("Книжная"), Landscape("Альбомная")
+}
+
 internal data class Reading(
     val zoom: Int = 100,
     val avatars: Boolean = true,
@@ -29,9 +42,34 @@ internal data class Reading(
     val chatInterval: Int = 15,
     val showRecent: Boolean = true,
     val start: Section = Section.News,
+    val font: ReadingFont = ReadingFont.Default,
+    val accent: Accent = Accent.Teal,
+    val rotation: ScreenRotation = ScreenRotation.Auto,
+    val fullscreen: Boolean = false,
+    val collapseFirst: Boolean = false,
+    val squareAvatars: Boolean = false,
+    val forumImages: Boolean = true,
+    val subsections: Boolean = true,
+    val feedImages: Boolean = true,
+    val comments: Boolean = true,
+    val confirmPost: Boolean = true,
+    val confirmChat: Boolean = false,
+
 )
 
 internal val LocalReading = staticCompositionLocalOf { Reading() }
+private val font = stringPreferencesKey("reading.font")
+private val accent = stringPreferencesKey("reading.accent")
+private val rotation = stringPreferencesKey("reading.rotation")
+private val fullscreen = booleanPreferencesKey("reading.fullscreen")
+private val collapseFirst = booleanPreferencesKey("reading.collapseFirst")
+private val squareAvatars = booleanPreferencesKey("reading.squareAvatars")
+private val forumImages = booleanPreferencesKey("reading.forumImages")
+private val subsections = booleanPreferencesKey("reading.subsections")
+private val feedImages = booleanPreferencesKey("reading.feedImages")
+private val comments = booleanPreferencesKey("reading.comments")
+private val confirmPost = booleanPreferencesKey("reading.confirmPost")
+private val confirmChat = booleanPreferencesKey("reading.confirmChat")
 private val zoom = intPreferencesKey("reading.zoom")
 private val avatars = booleanPreferencesKey("reading.avatars")
 private val images = booleanPreferencesKey("reading.images")
@@ -46,7 +84,20 @@ internal fun android.content.Context.readingSettings() = preferences.data.map {
     Reading((it[zoom] ?: 100).coerceIn(80, 160), it[avatars] ?: true, it[images] ?: true,
         it[compact] ?: true, it[awake] ?: false, it[volume] ?: false,
         it[chatInterval]?.takeIf { value -> value in listOf(0, 15, 30, 60) } ?: 15, it[recent] ?: true,
-        Section.entries.firstOrNull { section -> section.name == it[startSection] } ?: Section.News)
+        Section.entries.firstOrNull { section -> section.name == it[startSection] } ?: Section.News,
+        font = ReadingFont.entries.firstOrNull { entry -> entry.name == it[font] } ?: ReadingFont.Default,
+        accent = Accent.entries.firstOrNull { entry -> entry.name == it[accent] } ?: Accent.Teal,
+        rotation = ScreenRotation.entries.firstOrNull { entry -> entry.name == it[rotation] } ?: ScreenRotation.Auto,
+        fullscreen = it[fullscreen] ?: false,
+        collapseFirst = it[collapseFirst] ?: false,
+        squareAvatars = it[squareAvatars] ?: false,
+        forumImages = it[forumImages] ?: true,
+        subsections = it[subsections] ?: true,
+        feedImages = it[feedImages] ?: true,
+        comments = it[comments] ?: true,
+        confirmPost = it[confirmPost] ?: true,
+        confirmChat = it[confirmChat] ?: false,
+    )
 }.catch { if (it is IOException) emit(Reading()) else throw it }
 
 @Composable
@@ -97,16 +148,43 @@ internal fun ReadingSettings() {
                 } }, confirmButton = { TextButton(onClick = { choose = false }) { Text("Закрыть") } },
             )
         }
+        item {
+            Column(Modifier.padding(horizontal = 8.dp)) {
+                OptionMenu("Шрифт чтения", current.font.label, ReadingFont.entries, { it.label }) { value -> change { it[font] = value.name } }
+                OptionMenu("Акцент", current.accent.label, Accent.entries, { it.label }) { value -> change { it[accent] = value.name } }
+                OptionMenu("Ориентация", current.rotation.label, ScreenRotation.entries, { it.label }) { value -> change { it[rotation] = value.name } }
+            }
+        }
         item { Option("Недавние темы на главной", current.showRecent) { value -> change { it[recent] = value } } }
         item { Option("Компактные новости", current.compactNews) { value -> change { it[compact] = value } } }
         item { Option("Аватары в темах", current.avatars) { value -> change { it[avatars] = value } } }
         item { Option("Изображения в ленте, DevDB и при чтении", current.images) { value -> change { it[images] = value } } }
+        item { Option("Полный экран при чтении", current.fullscreen) { value -> change { it[fullscreen] = value } } }
+        item { Option("Сворачивать первый пост темы", current.collapseFirst) { value -> change { it[collapseFirst] = value } } }
+        item { Option("Квадратные аватары", current.squareAvatars) { value -> change { it[squareAvatars] = value } } }
+        item { Option("Значки разделов форума", current.forumImages) { value -> change { it[forumImages] = value } } }
+        item { Option("Подразделы в каталоге", current.subsections) { value -> change { it[subsections] = value } } }
+        item { Option("Миниатюры новостей", current.feedImages) { value -> change { it[feedImages] = value } } }
+        item { Option("Показывать комментарии к статьям", current.comments) { value -> change { it[comments] = value } } }
+        item { Option("Подтверждать отправку на форум", current.confirmPost) { value -> change { it[confirmPost] = value } } }
+        item { Option("Подтверждать ответ в QMS", current.confirmChat) { value -> change { it[confirmChat] = value } } }
         item { Option("Листать темы и статьи кнопками громкости", current.volumeScroll) { value ->
             change { it[volume] = value }
         } }
         item { Option("Не гасить экран при чтении", current.keepAwake) { value -> change { it[awake] = value } } }
         item { TextButton(modifier = Modifier.padding(horizontal = 8.dp), onClick = {
-            change { it.remove(zoom); it.remove(avatars); it.remove(images); it.remove(compact); it.remove(awake); it.remove(volume); it.remove(recent); it.remove(startSection) }
+            change { it.remove(zoom); it.remove(avatars); it.remove(images); it.remove(compact); it.remove(awake); it.remove(volume); it.remove(recent); it.remove(startSection)
+                it.remove(font); it.remove(accent); it.remove(rotation)
+                it.remove(fullscreen)
+                it.remove(collapseFirst)
+                it.remove(squareAvatars)
+                it.remove(forumImages)
+                it.remove(subsections)
+                it.remove(feedImages)
+                it.remove(comments)
+                it.remove(confirmPost)
+                it.remove(confirmChat)
+            }
         }) { Text("Сбросить настройки чтения") } }
     }
 }

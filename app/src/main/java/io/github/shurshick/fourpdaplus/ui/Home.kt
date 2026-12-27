@@ -91,8 +91,9 @@ private val shortcuts = listOf("Смартфоны", "Обзоры", "Игры",
     .map { name -> categories.first { it.first == name } }
 
 @Composable
-internal fun NewsShortcuts(showMenu: Boolean, open: (PageKey) -> Unit) {
+internal fun NewsShortcuts(showMenu: Boolean, open: (PageKey) -> Unit, query: String, change: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+        ListFilter("Поиск новостей", query, change) { open(newsSearch(it)) }
         if (showMenu) CategoryMenu(open)
         LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(end = 10.dp, start = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {

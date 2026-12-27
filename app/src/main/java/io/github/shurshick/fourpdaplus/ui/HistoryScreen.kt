@@ -37,12 +37,14 @@ internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey)
     val source = remember(history, owner) { history.observe(owner) }
     val visits by source.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
+    var filterText by remember(owner) { mutableStateOf("") }
     var clear by remember { mutableStateOf(false) }
     LazyColumn {
         if (visits.isEmpty()) item { Text("Здесь появятся прочитанные темы", Modifier.padding(20.dp)) }
         if (visits.isNotEmpty()) item {
             var menu by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                ListFilter("Поиск в истории", filterText, { filterText = it })
                 Text("Недавние темы · " + visits.size, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                 Box {
                     IconButton(onClick = { menu = true }) {
@@ -54,7 +56,9 @@ internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey)
                 }
             }
         }
-        items(visits, key = { it.topic }) { visit ->
+        val filtered = visits.filter { it.title.contains(filterText.trim(), ignoreCase = true) }
+        if (filtered.isEmpty() && visits.isNotEmpty()) item { Text("Совпадений нет", Modifier.padding(16.dp)) }
+        items(filtered, key = { it.topic }) { visit ->
             val link = PageKey(PageKind.Topic, visit.url)
             val date = visitDate(visit.openedAt)
             EntryRow(Entry(link, visit.title, metadata = date)) { open(link) }

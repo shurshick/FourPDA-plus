@@ -1,6 +1,9 @@
 package io.github.shurshick.fourpdaplus
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.LaunchedEffect
+import io.github.shurshick.fourpdaplus.ui.ScreenRotation
 import android.view.KeyEvent
 import android.webkit.WebView
 import androidx.core.net.toUri
@@ -58,6 +61,14 @@ class MainActivity : ComponentActivity() {
             val reading = settings ?: return@setContent
             val dark = choice == ThemeChoice.Dark || choice == ThemeChoice.Amoled ||
                 (choice == ThemeChoice.System && isSystemInDarkTheme())
+            LaunchedEffect(reading.rotation) {
+                val orientation = when (reading.rotation) {
+                    ScreenRotation.Auto -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    ScreenRotation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    ScreenRotation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+                if (requestedOrientation != orientation) requestedOrientation = orientation
+            }
             SideEffect {
                 val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0x33000000)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)

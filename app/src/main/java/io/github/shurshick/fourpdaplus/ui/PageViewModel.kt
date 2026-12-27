@@ -44,6 +44,7 @@ internal data class PageState(
     val qmsSending: Boolean = false,
     val qmsSent: Int = 0,
     val qmsError: String? = null,
+    val removalResult: String? = null,
     val newQmsPage: PageKey? = null,
     val savingPage: Boolean = false,
     val pageSaved: Boolean? = null,
@@ -154,6 +155,17 @@ internal class PageViewModel(
         if (enriched !== page) mutableState.update { it.copy(value = enriched) }
     }
 
+    suspend fun reputationForm(action: io.github.shurshick.fourpdaplus.data.ReputationAction): io.github.shurshick.fourpdaplus.data.ReputationForm? {
+        val page = state.value.value as? Page.Reader ?: return null
+        return if (action in page.reputationActions) repository.loadReputation(action) else null
+    }
+
+    suspend fun submitReputation(form: io.github.shurshick.fourpdaplus.data.ReputationForm, reason: String): String {
+        val page = state.value.value as? Page.Reader
+        if (page == null || form.action !in page.reputationActions) return "Обновите тему"
+        return repository.changeReputation(form, reason)
+    }
+
     fun vote(post: String, positive: Boolean) {
         val current = mutableState.value
         val page = current.value as? Page.Reader ?: return
@@ -186,6 +198,24 @@ internal class PageViewModel(
     }
 
     fun qmsDialogHandled() { mutableState.update { it.copy(newQmsPage = null, qmsError = null) } }
+
+    fun removeQms(item: io.github.shurshick.fourpdaplus.data.QmsRemoval) {
+        val current = state.value
+        val content = current.value ?: return
+        if (current.qmsSending || current.loading || key.kind != PageKind.Qms) return
+        polling?.cancel()
+        mutableState.value = current.copy(qmsSending = true)
+        viewModelScope.launch {
+            val result = repository.removeQms(key, item, content)
+            mutableState.update {
+                it.copy(qmsSending = false, value = result ?: content, removalResult =
+                    if (result == null) "4PDA не подтвердил удаление. Обновите список."
+                    else if (item.thread) "Диалог удалён" else "Сообщение удалено")
+            }
+        }
+    }
+
+    fun removalShown() { mutableState.update { it.copy(removalResult = null) } }
 
     fun sendQms() {
         val current = mutableState.value

@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import io.github.shurshick.fourpdaplus.data.matchesFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -204,6 +205,7 @@ internal fun FavoritesScreen(
     }
     LaunchedEffect(model) { model.open() }
     val state by model.state.collectAsStateWithLifecycle()
+    var filterText by remember(model) { mutableStateOf("") }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
@@ -226,6 +228,7 @@ internal fun FavoritesScreen(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        ListFilter("Поиск в избранном", filterText, { filterText = it })
                         FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
                         FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые") })
                         IconButton(enabled = !busy, onClick = { showOptions = true }) {
@@ -233,7 +236,7 @@ internal fun FavoritesScreen(
                         }
                     }
                 }
-                val filtered = state.items.filter { (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
+                val filtered = state.items.filter { it.entry.matchesFilter(filterText) && (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
                 val ordered = if (state.options.unreadFirst) filtered.sortedByDescending { it.entry.unread } else filtered
                 if (state.loaded && ordered.isEmpty() && !state.loading) {
                     item {

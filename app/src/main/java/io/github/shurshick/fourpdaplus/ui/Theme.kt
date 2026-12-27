@@ -104,5 +104,18 @@ internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composabl
         useDark -> dark
         else -> light
     }
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    val darkInk = useDark || amoled
+    val scheme = when (LocalReading.current.accent) {
+        Accent.Teal -> colors
+        Accent.Blue -> if (darkInk) colors.copy(primary = Color(0xFFA8CAFF), onPrimary = Color(0xFF062C61),
+            primaryContainer = Color(0xFF1F4170), onPrimaryContainer = Color(0xFFE0EEFF))
+        else colors.copy(primary = Color(0xFF174EAC), primaryContainer = Color(0xFFDBE8FF), onPrimaryContainer = Color(0xFF103A7A))
+        Accent.Purple -> if (darkInk) colors.copy(primary = Color(0xFFD4B6FF), onPrimary = Color(0xFF301252),
+            primaryContainer = Color(0xFF492B68), onPrimaryContainer = Color(0xFFF0E1FF))
+        else colors.copy(primary = Color(0xFF6635A1), primaryContainer = Color(0xFFEFE1FF), onPrimaryContainer = Color(0xFF401776))
+        Accent.Amber -> if (darkInk) colors.copy(primary = Color(0xFFFFBC70), onPrimary = Color(0xFF422200),
+            primaryContainer = Color(0xFF603609), onPrimaryContainer = Color(0xFFFFE9CF))
+        else colors.copy(primary = Color(0xFF904500), primaryContainer = Color(0xFFFFE5C9), onPrimaryContainer = Color(0xFF5F3000))
+    }
+    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }

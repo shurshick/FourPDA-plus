@@ -18,6 +18,19 @@ data class Entry(
     val unreadCount: Int = 0,
 )
 
+internal fun Entry.matchesFilter(query: String): Boolean {
+    val term = query.trim()
+    return term.isEmpty() || title.contains(term, ignoreCase = true) ||
+        summary.contains(term, ignoreCase = true) || category.contains(term, ignoreCase = true)
+}
+
+internal fun newsSearch(query: String): PageKey {
+    val text = query.trim()
+    require(text.isNotEmpty())
+    val encoding = if (charset("windows-1251").newEncoder().canEncode(text)) "windows-1251" else "UTF-8"
+    return PageKey(PageKind.Feed, Site.HOME + "?s=" + java.net.URLEncoder.encode(text, encoding))
+}
+
 sealed interface Page {
     data class Listing(
         val title: String,
@@ -26,6 +39,7 @@ sealed interface Page {
         val pager: ForumPager? = null,
         val emptyMessage: String? = null,
         val qmsRecipient: String? = null,
+        val removableThreads: Set<String> = emptySet(),
     ) : Page
 
     data class Profile(val value: ForumProfile) : Page
@@ -53,6 +67,7 @@ sealed interface Page {
         val comments: Int = 0,
         val authors: Map<String, String> = emptyMap(),
         val votable: Set<String> = emptySet(),
+        val reputationActions: List<ReputationAction> = emptyList(),
     ) : Page
 }
 
@@ -99,12 +114,21 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
                 item.selectFirst("img[itemprop=image][src]")?.absUrl("src")?.takeIf { it.startsWith("https://") },
             )
         }.distinctBy { it.key }
-        if (entries.isEmpty()) return null
         val page = Site.link(doc.location(), doc.location()) ?: return null
+        val search = page.encodedQuery?.split('&')?.firstOrNull { it.startsWith("s=") }
+        if (entries.isEmpty()) {
+            if (search == null || !Regex("ничего не найдено|нет результатов|поиск не дал", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(doc.text())) return null
+            return Page.Listing("Поиск новостей", emptyList(), null, emptyMessage = "Ничего не найдено")
+        }
         val index = Regex("""/page/(\d+)/?$""").find(page.encodedPath)?.groupValues?.get(1)?.toIntOrNull() ?: 1
         val next = doc.select("a[rel=next], .page-nav a").mapNotNull { anchor ->
             Site.link(doc.location(), anchor.attr("href"))
-        }.firstOrNull { it.encodedPath.endsWith("/page/"+(index+1)+"/") || it.encodedPath.endsWith("/page/"+(index+1)) }
+        }.firstOrNull { it.encodedPath.trimEnd('/').endsWith("/page/" + (index + 1)) }?.let {
+            if (search != null && !it.queryParameterNames.contains("s")) {
+                it.newBuilder().addEncodedQueryParameter("s", search.removePrefix("s=")).build()
+            } else it
+        }
         return Page.Listing(doc.title().removeSuffix(" - 4PDA").ifBlank { "Новости" }, entries, next?.let { PageKey(PageKind.Feed, it.toString()) })
     }
 
@@ -180,6 +204,7 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
         val topicUrl = forumHome.newBuilder().addQueryParameter("showtopic", topicId(key.url)).build()
         val authors = mutableMapOf<String, String>()
         val votable = mutableSetOf<String>()
+        val reputationLinks = mutableListOf<ReputationAction>()
         val forums = doc.select("#navstrip a[href], .ipb-nav a[href], .breadcrumbs a[href]").mapNotNull {
             Site.link(doc.location(), it.attr("href"))?.let(Site::destination)?.takeIf { link -> link.kind == PageKind.Forum }
         }
@@ -195,7 +220,11 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
             if (id != null) section.attr("id", "entry$id")
             val header = section.appendElement("header").addClass("post-header")
             val metadata = header.appendElement("div").addClass("post-meta")
-            val author = metadata.addPostAuthor(row?.selectFirst(".post_header") ?: row, doc.location())
+            val authorHeader = row?.selectFirst(".post_header") ?: row
+            val author = metadata.addPostAuthor(authorHeader, doc.location())
+            if (id != null && authorHeader != null && author.member != null) {
+                reputationLinks += reputationActions(authorHeader, doc.location(), viewer, id, author.member)
+            }
             val signature = post.children().firstOrNull { it.`is`(".signature, .post_signature") }
                 ?: row?.select(".signature, .post_signature")?.firstOrNull { it.closest(".post_body") == null }
             val message = post.clone()
@@ -291,7 +320,7 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
             }.distinctBy(Entry::key),
             editablePosts = editablePosts,
             signaturePosts = signaturePosts,
-            authors = authors, votable = votable,
+            authors = authors, votable = votable, reputationActions = reputationLinks,
         )
     }
 

@@ -551,6 +551,12 @@ class ReaderLiveTest {
         open(key)
         await("Меню диалога")
         await("Отправить")
+        if (before.removableItems().isNotEmpty()) {
+            click("Меню диалога")
+            click("Удалить сообщение…")
+            await("Выберите сообщение")
+            click("Отмена")
+        }
         val field = awaitMatching("QMS editor", ::isEditor)
         check(!await("Отправить").isEnabled)
         check(field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
@@ -704,6 +710,42 @@ class ReaderLiveTest {
         }
     }
 
+    @Test fun readsRepForm(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("rep4pda") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        val page = (http.get(Site.HOME + "forum/index.php?showtopic=1116225") as FetchResult.Ok).page
+        val key = PageKey(PageKind.Topic, page.url)
+        val topic = FourPdaParser(account.id).parse(key, page) as Page.Reader
+        check(topic.reputationActions.isNotEmpty())
+        for (increase in listOf(true, false)) {
+            val action = topic.reputationActions.first { it.increase == increase }
+            val source = (http.get(action.url) as FetchResult.Ok).page
+            val form = Jsoup.parse(source.html,source.url).selectFirst("form:has([name=message])")
+            Log.i("FormTest", "fields=" + form?.select("[name]")?.eachAttr("name") + " type=" +
+                form?.selectFirst("input[name=type]")?.attr("value")?.take(6) + " method="+form?.attr("method"))
+            checkNotNull(reputationForm(action,source))
+        }
+        open(key)
+        await("#1")
+        instrument.uiAutomation.waitForIdle(500, 8000)
+        tapVisibleLabel("Действия с сообщением")
+        click("Повысить репутацию")
+        await("Причина")
+        click("Отмена")
+        await("Меню темы")
+    }
+
+    @Test fun searchesNews(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("news4pda") == "true")
+        val key = newsSearch("смартфон")
+        val result = SiteHttp().get(key.url)
+        check(result is FetchResult.Ok) { (result as FetchResult.Failed).failure.toString() }
+        val listing = FourPdaParser().parse(key, result.page) as Page.Listing
+        check(listing.entries.isNotEmpty())
+    }
+
     @Test fun opensHomeSections(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("home4pda") == "true")
         app.startActivity(Intent(app, MainActivity::class.java)
@@ -774,6 +816,30 @@ class ReaderLiveTest {
             while (evaluateTopic("Boolean(document.querySelector('.overview a img'))") != "true") delay(150)
         }
         evaluateTopic("document.querySelector('.overview a').click()")
+        awaitMatching("loaded photo") { it.matches("Сохранить копию PNG") && it.isEnabled }
+        click("Сохранить копию PNG")
+        val field = awaitMatching("PNG file name") {
+            it.packageName?.toString()?.endsWith("documentsui") == true &&
+                it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        }
+        check(field.text.toString() == "FourPDA.png")
+        val name = "FourPDA-photo-" + SystemClock.elapsedRealtime() + ".png"
+        val path = "/sdcard/Download/$name"
+        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, name)
+        }))
+        try {
+            clickMatching("save PNG") {
+                it.text?.toString()?.let { label -> label.equals("Save", true) || label.equals("Сохранить", true) } == true
+            }
+            await("Закрыть фото")
+            withTimeout(10_000) {
+                while (!shellOutput("tail -c 8 $path").startsWith("IEND")) delay(250)
+            }
+            check(shellOutput("head -c 8 $path").contains("PNG"))
+        } finally {
+            shellOutput("rm -f $path")
+        }
         click("Закрыть фото")
         click("Вкладки")
         click("Новая вкладка")

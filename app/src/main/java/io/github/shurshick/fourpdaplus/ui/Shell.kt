@@ -412,7 +412,8 @@ private fun TabContent(
                     val mode = PostMode.valueOf(requireNotNull(args.getString("mode")))
                     val target = ComposerTarget(mode, requireNotNull(args.getString("forum")),
                         args.getString("topic")?.takeUnless { it == "0" }, args.getString("post")?.takeUnless { it == "0" },
-                        args.getString("nick")?.takeIf { mode == PostMode.Reply })
+                        args.getString("nick")?.takeIf { mode == PostMode.Reply },
+                        selectionQuote = entry.savedStateHandle.get<String>("excerpt")?.takeIf { mode == PostMode.Reply })
                     if (activeAccount == null) {
                         Column(Modifier.padding(20.dp)) {
                             Text("Для отправки сообщения войди в 4PDA.")
@@ -630,7 +631,10 @@ private fun RemotePage(
         addNote = { newNote = it },
         search = { forum, topic -> nav.navigate("search/${forum ?: "0"}/${topic ?: "0"}") },
         searchAuthor = { author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts") },
-        compose = { target -> nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}?nick=${Uri.encode(target.nick.orEmpty())}") },
+        compose = { target ->
+            nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}?nick=${Uri.encode(target.nick.orEmpty())}")
+            target.selectionQuote?.let { nav.currentBackStackEntry?.savedStateHandle?.set("excerpt", it) }
+        },
         markRead = active?.let { user ->
             { forum, refresh ->
                 if (!markingSection && user.cookies.memberId() == user.id) {
@@ -744,10 +748,10 @@ private fun Catalog(
         }
         items(children, key = { it.id }) { item ->
             val sectionsBelow = groups[item.id].orEmpty()
-            val summary = if (parent == null && item.description.isBlank()) {
+            val summary = if (parent == null && LocalReading.current.subsections && item.description.isBlank()) {
                 sectionsBelow.take(3).joinToString("  ·  ") { it.title }
             } else item.description
-            CatalogRow(item.title, summary, leading = { ForumSectionIcon(item) }, preview = parent == null) {
+            CatalogRow(item.title, summary, leading = if (LocalReading.current.forumImages) ({ ForumSectionIcon(item) }) else null, preview = parent == null) {
                 if (sectionsBelow.isNotEmpty()) openSection(item.id) else openPage(Site.forum(item.id))
             }
         }

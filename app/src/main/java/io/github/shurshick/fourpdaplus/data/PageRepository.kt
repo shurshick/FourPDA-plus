@@ -113,6 +113,21 @@ internal class PageRepository(
         } catch (_: SQLiteException) { }
     }
 
+    suspend fun loadReputation(action: ReputationAction): ReputationForm? {
+        if (!authorized() || owner == action.member) return null
+        return http.loadReputationForm(action)?.takeIf { authorized() }
+    }
+
+    suspend fun changeReputation(form: ReputationForm, reason: String): String {
+        if (!authorized() || owner == form.action.member) return "Нужен вход в 4PDA"
+        val response = http.submit(forumHome.toString(), form.body(reason), form.action.url)
+        if (!authorized()) return "Аккаунт изменился"
+        return withContext(Dispatchers.Default) {
+            if (response is FetchResult.Ok) reputationFeedback(response.page.html)
+            else "Нет подтверждения от 4PDA. Проверьте историю репутации перед повтором."
+        }
+    }
+
     suspend fun vote(post: String, positive: Boolean): VoteResult {
         if (!authorized()) return VoteResult.Unknown
         return http.vote(post, positive)
@@ -121,6 +136,21 @@ internal class PageRepository(
     suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String): PageKey? {
         if (!authorized() || key.kind != PageKind.Qms) return null
         return createQmsThread(http, key, recipient, title, text)?.takeIf { authorized() }
+    }
+
+    suspend fun removeQms(key: PageKey, item: QmsRemoval, current: Page): Page? {
+        if (!authorized() || item !in current.removableItems()) return null
+        val (url, body) = qmsRemovalRequest(key, item) ?: return null
+        if (http.submit(url, body, key.url) !is FetchResult.Ok || !authorized()) return null
+        val updated = (refresh(key) as? RefreshResult.Content)?.value ?: return null
+        if (!authorized()) return null
+        return when {
+            updated is Page.QmsChat && !item.thread && updated.messages.none { it.id == item.id } -> updated
+            updated is Page.Listing && item.thread && updated.entries.none { entry ->
+                Site.link(entry.key.url, entry.key.url)?.queryParameter("t") == item.id
+            } -> updated
+            else -> null
+        }
     }
 
     suspend fun sendQms(key: PageKey, previous: Page.QmsChat, text: String): Page.QmsChat? {

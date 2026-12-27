@@ -30,7 +30,7 @@ import io.github.shurshick.fourpdaplus.data.TOPIC_POST_STYLES
 import io.github.shurshick.fourpdaplus.data.postTarget
 import org.jsoup.nodes.Entities
 
-private data class ReaderDocument(val html: String, val followLatest: Int, val topicUrl: String?)
+private data class ReaderDocument(val html: String, val followLatest: Int, val topicUrl: String?, val collapseFirst: Boolean)
 
 private val topicPostId = Regex("""\d{1,15}""")
 private const val VISIBLE_TOPIC_POST = """
@@ -55,6 +55,7 @@ internal fun Reader(
     followLatest: Int = 0,
     topicUrl: String? = null,
     onVisiblePost: (String, String, Long) -> Unit = { _, _, _ -> },
+    quoteSelection: ((String, String) -> Unit)? = null,
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
 ) {
@@ -72,6 +73,7 @@ internal fun Reader(
     val reading = LocalReading.current
     val chat = key.kind == PageKind.Qms
     val topic = key.kind == PageKind.Topic
+    val quote by rememberUpdatedState(quoteSelection)
     val currentLink by rememberUpdatedState(onLink)
     val ready by rememberUpdatedState(onReady)
     val visiblePost by rememberUpdatedState(onVisiblePost)
@@ -131,14 +133,20 @@ internal fun Reader(
         .news-comment header { font-size:.9rem; margin-bottom:5px }
         .news-comment small { float:right }
         .comment-reply { margin-left:12px; padding-left:10px; border-left:2px solid $line }
+        ${if (!reading.comments) "#comments {display:none}" else ""}
         html { font-size: ${reading.zoom}% }
+        body { font-family: ${reading.font.css} }
+        ${if (reading.squareAvatars) ".post-portrait {border-radius: 6px}" else ""}
         ${if (!reading.avatars) "a.post-avatar {display:none}" else ""}
         ${if (!reading.images) "img {display:none}" else ""}
+        .forum-post > details { margin: 8px; padding: 10px 12px }
+        .forum-post > details > summary { color: $link; font-weight: 600 }
         </style></head><body>
         ${if (showTitle) "<h1>${Entities.escape(page.title)}</h1>" else ""}${page.html}
         </body></html>
     """.trimIndent()
-    val document = ReaderDocument(html, followLatest, topicUrl)
+    val collapse = topic && reading.collapseFirst && page.target == null && postTarget(key.url) == null
+    val document = ReaderDocument(html, followLatest, topicUrl, collapse)
     var generation by remember(key) { mutableIntStateOf(0) }
     var failed by remember(key) { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box(modifier) {
@@ -154,6 +162,51 @@ internal fun Reader(
             if (!failed) AndroidView(
                 factory = { context ->
                     val web = object : WebView(context) {
+                        override fun startActionMode(callback: android.view.ActionMode.Callback, type: Int): android.view.ActionMode? {
+                            if (quote == null) return super.startActionMode(callback, type)
+                            val quoteId = android.view.View.generateViewId()
+                            fun addQuote(mode: android.view.ActionMode, menu: android.view.Menu) {
+                                if (menu.findItem(quoteId) != null) return
+                                menu.add(0, quoteId, 0, "Цитировать").setOnMenuItemClickListener {
+                                    val document = tag
+                                    evaluateJavascript("""
+                                        (() => {
+                                            const s = getSelection();
+                                            if (!s || !s.rangeCount || s.isCollapsed) return null;
+                                            const parent = s.getRangeAt(0).commonAncestorContainer;
+                                            const element = parent.nodeType === 1 ? parent : parent.parentElement;
+                                            const post = element?.closest('.post-text')?.closest('.forum-post');
+                                            if (!post) return null;
+                                            return [post.id.slice(5), s.toString().slice(0, 10000)];
+                                        })()
+                                    """.trimIndent()) { raw ->
+                                        if (tag !== document || !isAttachedToWindow) return@evaluateJavascript
+                                        mode.finish()
+                                        val pair = runCatching { org.json.JSONArray(raw) }.getOrNull()
+                                        val id = pair?.optString(0).orEmpty()
+                                        val text = pair?.optString(1).orEmpty()
+                                        if ((id.toLongOrNull() ?: 0) > 0 && text.isNotBlank()) quote?.invoke(id, text)
+                                        else android.widget.Toast.makeText(context, "Выделите текст одного сообщения", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                    true
+                                }.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                            }
+                            // Chromium rebuilds the menu when the selection or smart actions change.
+                            return super.startActionMode(object : android.view.ActionMode.Callback2(),
+                                android.view.ActionMode.Callback by callback {
+                                override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                                    callback.onPrepareActionMode(mode, menu)
+                                    addQuote(mode, menu)
+                                    return true
+                                }
+
+                                override fun onGetContentRect(mode: android.view.ActionMode, view: android.view.View, rect: android.graphics.Rect) {
+                                    if (callback is android.view.ActionMode.Callback2) callback.onGetContentRect(mode, view, rect)
+                                    else super.onGetContentRect(mode, view, rect)
+                                }
+                            }, type)
+                        }
+
                         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                             val keepLatest = chat && oldh > h && h > 0 && computeVerticalScrollRange() - scrollY <= oldh
                             super.onSizeChanged(w, h, oldw, oldh)
@@ -222,6 +275,17 @@ internal fun Reader(
                                     override fun onComplete(requestId: Long) {
                                         if (view.tag !== document) return
                                         view.evaluateJavascript("""
+                                            if (${document.collapseFirst}) {
+                                                const first = document.querySelector('.forum-post');
+                                                const text = first?.querySelector(':scope > .post-text');
+                                                if (text && first.querySelector('.post-byline span')?.textContent.trim() === '#1') {
+                                                    const fold = document.createElement('details');
+                                                    const label = document.createElement('summary');
+                                                    label.textContent = 'Первое сообщение';
+                                                    text.replaceWith(fold);
+                                                    fold.append(label, text);
+                                                }
+                                            }
                                             for (const img of document.images) {
                                                 if (img.closest('a,summary') || !img.src.startsWith('https://')) continue;
                                                 const link = document.createElement('a');

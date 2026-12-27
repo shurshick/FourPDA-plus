@@ -6,6 +6,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +41,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import io.github.shurshick.fourpdaplus.data.matchesFilter
+import io.github.shurshick.fourpdaplus.data.removableItems
+import io.github.shurshick.fourpdaplus.data.QmsRemoval
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
@@ -123,6 +128,7 @@ internal fun PageScreen(
     owner: String,
     markRead: ((String, () -> Unit) -> Unit)? = null,
 ) {
+    var filterText by remember(key, owner) { mutableStateOf("") }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val tabs = LocalTabs.current
     val pageTitle = when (val visible = state.value) {
@@ -223,10 +229,73 @@ internal fun PageScreen(
             web.setFindListener(null)
         }
     }
+    var removing by remember(viewModel) { mutableStateOf(false) }
+    var selectedRemoval by remember(viewModel) { mutableStateOf<QmsRemoval?>(null) }
+    if (removing) {
+        val selected = selectedRemoval
+        val candidates = remember(state.value) { state.value?.removableItems().orEmpty().asReversed() }
+        val close = { removing = false; selectedRemoval = null }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(when {
+                selected == null -> if (chatRoute) "Выберите сообщение" else "Выберите диалог"
+                selected.thread -> "Удалить весь диалог?"
+                else -> "Удалить сообщение?"
+            }) },
+            text = {
+                if (selected == null) LazyColumn {
+                    items(candidates) { candidate ->
+                        TextButton(onClick = { selectedRemoval = candidate }) {
+                            Text(candidate.label, Modifier.fillMaxWidth(), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else Column {
+                    Text(selected.label, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text("Отменить удаление на 4PDA нельзя.", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                if (selected != null) TextButton(enabled = selected in candidates && !state.loading && !state.qmsSending, onClick = {
+                    close()
+                    viewModel.removeQms(selected)
+                }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("Отмена") } },
+        )
+    }
+    LaunchedEffect(state.removalResult) {
+        state.removalResult?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            viewModel.removalShown()
+        }
+    }
+    var confirmReply by remember(key) { mutableStateOf(false) }
+    if (confirmReply && chat != null) AlertDialog(
+        onDismissRequest = { confirmReply = false },
+        title = { Text("Отправить ответ в QMS?") },
+        text = { Text(chat.reader.title) },
+        confirmButton = { TextButton(enabled = !state.qmsSending && !state.loading, onClick = {
+            confirmReply = false
+            viewModel.sendQms()
+        }) { Text("Отправить") } },
+        dismissButton = { TextButton(onClick = { confirmReply = false }) { Text("Отмена") } },
+    )
     var intervalDialog by remember { mutableStateOf(false) }
     if (intervalDialog) ChatIntervalDialog { intervalDialog = false }
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = androidx.activity.compose.LocalActivity.current as? io.github.shurshick.fourpdaplus.MainActivity
+    if (activity != null && LocalReading.current.fullscreen && key.kind in setOf(PageKind.Topic, PageKind.Article, PageKind.Device)) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(key1 = activity) {
+            val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            val behavior = bars.systemBarsBehavior
+            bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            onPauseOrDispose {
+                bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                bars.systemBarsBehavior = behavior
+            }
+        }
+    }
     if (activity != null && reader != null && !showFind && LocalReading.current.volumeScroll &&
         key.kind in setOf(PageKind.Topic, PageKind.Article, PageKind.Device)) {
         androidx.lifecycle.compose.LifecycleResumeEffect(reader) {
@@ -318,7 +387,13 @@ internal fun PageScreen(
                             url?.queryParameter("mid")?.let { member ->
                                 MenuAction("Профиль собеседника", { topicMenu = false }) { navigate(Site.profile(member)) }
                             }
+                            if (chat != null && chat.messages.any { it.id.isNotBlank() }) {
+                                MenuAction("Удалить сообщение…", { topicMenu = false }) { removing = true }
+                            }
                             MenuAction("Обновление QMS", { topicMenu = false }) { intervalDialog = true }
+                            if (chat != null && chat.reader.pageFiles.isNotEmpty()) MenuAction("Вложения диалога", { topicMenu = false }) {
+                                pageFiles = chat.reader.pageFiles.mapNotNull { attachmentLink(key.url, it, "") }
+                            }
                             if (chat != null) MenuAction("К последним сообщениям", { topicMenu = false }) { reader?.pageDown(true) }
                         }
                         if (chat != null) MenuAction("Найти на странице", { topicMenu = false }) {
@@ -338,14 +413,22 @@ internal fun PageScreen(
                     DeviceList(content, navigate)
                 } else LazyColumn(Modifier.fillMaxSize()) {
                     if (home != null) item(key = "home") { home() }
-                    if (key.kind == PageKind.Feed) item { NewsShortcuts(home != null, navigate) }
+                    if (key.kind == PageKind.Feed) item {
+                        NewsShortcuts(home != null, navigate, filterText) { filterText = it }
+                    }
                     if (key.kind != PageKind.Mentions) item {
                         val headingInToolbar = key.kind == PageKind.Mentions ||
                             key.kind == PageKind.Qms && url?.queryParameter("mid") == null
+                        if (key.kind == PageKind.Qms) {
+                            ListFilter(if (headingInToolbar) "Поиск контактов" else "Поиск диалогов", filterText, { filterText = it })
+                        }
                         if (!headingInToolbar && key != Site.allNews && content.title.isNotBlank()) Title(content.title)
                         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (key.kind == PageKind.Qms) url?.queryParameter("mid")?.let { member ->
                                 TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
+                                if (content.removableThreads.isNotEmpty()) TextButton(
+                                    onClick = { removing = true }, enabled = !state.qmsSending,
+                                ) { Text("Удалить диалог…") }
                                 if (content.qmsRecipient != null) TextButton(onClick = { newQms = true }) { Text("Новый диалог") }
                             }
                             if (forumId != null) {
@@ -370,7 +453,11 @@ internal fun PageScreen(
                         item { Text(message, Modifier.padding(20.dp)) }
                     }
                     val unreadFirst = url?.queryParameter("fp_unread") == "1"
-                    val entries = if (unreadFirst) content.entries.sortedByDescending { it.unread } else content.entries
+                    val filtered = if (filterText.isBlank()) content.entries else content.entries.filter { it.matchesFilter(filterText) }
+                    if (filtered.isEmpty() && content.entries.isNotEmpty()) item {
+                        Text("На этой странице совпадений нет", Modifier.padding(16.dp))
+                    }
+                    val entries = if (unreadFirst) filtered.sortedByDescending { it.unread } else filtered
                     var previousDate = ""
                     entries.forEach { original ->
                         val entry = if (key.kind == PageKind.Feed && original.metadata == previousDate) {
@@ -433,12 +520,15 @@ internal fun PageScreen(
                         onReady = onReaderReady,
                     )
                     if (content.canReply) {
-                        QmsComposer(viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError, viewModel::sendQms)
+                        val confirm = LocalReading.current.confirmChat
+                        QmsComposer(viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError) {
+                            if (confirm) confirmReply = true else viewModel.sendQms()
+                        }
                     }
                 }
                 is Page.Reader -> {
                     if (topic == null) ReaderBar(if (key.kind == PageKind.Article) "Статья" else content.title, back) {
-                        if (content.comments > 0) TextButton(onClick = {
+                        if (content.comments > 0 && LocalReading.current.comments) TextButton(onClick = {
                             jumpToComments = true
                         }) {
                             Icon(painterResource(R.drawable.ic_chat), "Комментарии", Modifier.size(18.dp))
@@ -491,6 +581,13 @@ internal fun PageScreen(
                         showTitle = key.kind == PageKind.Article,
                         topicUrl = state.resolvedUrl.takeIf { topic != null },
                         onVisiblePost = viewModel::rememberPost,
+                        quoteSelection = if (topic != null && content.forum != null && owner != "guest") { id, selected ->
+                            val forum = Site.link(content.forum.url, content.forum.url)?.queryParameter("showforum")
+                            if (forum != null && id in content.authors) {
+                                val excerpt = io.github.shurshick.fourpdaplus.data.selectedQuote(id, content.authors.getValue(id), selected)
+                                compose(ComposerTarget(PostMode.Reply, forum, topic, null, selectionQuote = excerpt))
+                            }
+                        } else null,
                         refreshing = state.manualRefresh, onRefresh = viewModel::refresh,
                         onReady = onReaderReady,
                     )
@@ -551,6 +648,12 @@ internal fun PageScreen(
             )
         }
     }
+    var reputation by remember(viewModel) { mutableStateOf<io.github.shurshick.fourpdaplus.data.ReputationAction?>(null) }
+    reputation?.let { action ->
+        ReputationDialog(viewModel, action, page?.authors?.get(action.post) ?: "Участник №${action.member}") {
+            reputation = null
+        }
+    }
     val post = postMenu
     if (post != null && page != null && topic != null) {
         val parent = page.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
@@ -562,9 +665,14 @@ internal fun PageScreen(
             onDismissRequest = close,
             title = { Text("Сообщение") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (parent != null) MenuAction("Цитата", close) {
                         compose(ComposerTarget(PostMode.Quote, parent, topic, post))
+                    }
+                    for (action in page.reputationActions.filter { it.post == post }.sortedByDescending { it.increase }) {
+                        MenuAction(if (action.increase) "Повысить репутацию" else "Понизить репутацию", close) {
+                            reputation = action
+                        }
                     }
                     MenuAction("Заметка", close) { addNote(topicNote(topic, page.title, post)) }
                     MenuAction("Ссылка на сообщение", close) { topicNote(topic, page.title, post).postPage()?.let(share) }
@@ -631,7 +739,7 @@ internal fun PageScreen(
     pageFiles?.let { files ->
         AlertDialog(
             onDismissRequest = { pageFiles = null },
-            title = { Text("Файлы на странице") },
+            title = { Text(if (chatRoute) "Вложения диалога" else "Файлы на странице") },
             text = {
                 LazyColumn {
                     items(files, key = { it.url.toString() }) { file ->
@@ -667,12 +775,13 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                 .height(26.dp).width(3.dp).background(colors.primary, MaterialTheme.shapes.small))
         }
         val news = item.key.kind == PageKind.Article
+        val showImage = LocalReading.current.images && (!news || LocalReading.current.feedImages)
         val compact = (news && LocalReading.current.compactNews) || item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
         val verticalPadding = if (compact) 8.dp else 14.dp
         val singleAction = actions == null
         Row(Modifier.fillMaxWidth().then(if (singleAction) Modifier.clickable(role = Role.Button, onClick = open) else Modifier),
             verticalAlignment = if (compact && news) Alignment.CenterVertically else Alignment.Top) {
-            if (compact && news && item.image != null && LocalReading.current.images) {
+            if (compact && news && item.image != null && showImage) {
                 AsyncImage(item.image, null, Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp)
                     .size(width = 84.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)
                     .background(colors.surfaceContainerHigh), contentScale = ContentScale.Crop)

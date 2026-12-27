@@ -110,6 +110,13 @@ internal class EditorModel(
             // Form defaults alone never turn a pristine form into a local draft.
             if (!restored) lastSaved = snapshot()
             if (!restored) target.nick?.let { body.setTextAndPlaceCursorAtEnd(addressedReply(body.text.toString(), it)) }
+            target.selectionQuote?.let { excerpt ->
+                val priorText = body.text.toString()
+                if (!priorText.contains(excerpt.trim())) {
+                    val separator = if (priorText.isBlank() || priorText.endsWith('\n')) "" else "\n"
+                    body.setTextAndPlaceCursorAtEnd(priorText + separator + excerpt)
+                }
+            }
         } catch (_: FavoritesFailure) {
             mutable.update { it.copy(loading = false, message = "4PDA не открыл форму. Проверь вход, сеть и права.") }
         }
@@ -191,7 +198,7 @@ internal class EditorModel(
             val start = selection.min
             val end = selection.max
             val opening = "[$tag]"
-            replace(end, end, "[/$tag]")
+            replace(end, end, "[/${tag.substringBefore('=')}]")
             replace(start, start, opening)
             selection = TextRange(start + opening.length, end + opening.length)
         }
