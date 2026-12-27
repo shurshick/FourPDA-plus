@@ -12,7 +12,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.shurshick.fourpdaplus.ui.LocalReading
-import io.github.shurshick.fourpdaplus.ui.Reading
 import io.github.shurshick.fourpdaplus.ui.readingSettings
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -52,14 +51,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as FourPdaApp
         setContent {
-            val choice by remember { preferences.themeChoice() }.collectAsStateWithLifecycle(ThemeChoice.System)
+            val theme by remember { preferences.themeChoice() }.collectAsStateWithLifecycle(null)
+            val settings by remember { readingSettings() }.collectAsStateWithLifecycle(null)
+            // Avoid drawing the system palette or a private history before preferences arrive.
+            val choice = theme ?: return@setContent
+            val reading = settings ?: return@setContent
             val dark = choice == ThemeChoice.Dark || choice == ThemeChoice.Amoled ||
                 (choice == ThemeChoice.System && isSystemInDarkTheme())
             SideEffect {
                 val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0x33000000)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            val reading by remember { readingSettings() }.collectAsStateWithLifecycle(Reading())
             CompositionLocalProvider(LocalReading provides reading) {
                 FourPdaTheme(dark, choice == ThemeChoice.Amoled) {
                     Shell(app, choice, onTheme = { preferences.writeTheme(it) }, openExternal = ::openExternal,
