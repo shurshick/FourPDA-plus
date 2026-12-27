@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,18 +36,17 @@ import io.github.shurshick.fourpdaplus.data.PageKey
 @Composable
 internal fun PageNavigation(pager: ForumPager, open: (PageKey) -> Unit, showEnds: Boolean = false) {
     var showJump by remember { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.surface) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
         Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 if (showEnds) PageEnd("«", "Первая страница", pager.first.takeIf { pager.page > 1 }, open)
                 IconButton(enabled = pager.previous != null, onClick = { pager.previous?.let(open) }) {
                     Icon(painterResource(R.drawable.ic_chevron_right), "Предыдущая страница", Modifier.rotate(180f))
                 }
-                TextButton(enabled = pager.step != null, onClick = { showJump = true }) {
+                TextButton(modifier = Modifier.semantics { contentDescription = "К странице" }, enabled = pager.step != null, onClick = { showJump = true }) {
                     Text(
-                        if (showEnds) "К странице" else pager.count?.let { "${pager.page} из $it" } ?: "Страница ${pager.page}",
+                        pager.count?.let { "${pager.page} из $it" } ?: "Страница ${pager.page}",
                         maxLines = 1,
                     )
                 }

@@ -9,6 +9,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -44,20 +45,20 @@ private val light = lightColorScheme(
     secondary = Color(0xFF42577A),
     secondaryContainer = Color(0xFFE4ECFA),
     onSecondaryContainer = Color(0xFF142D4D),
-    background = Color(0xFFF2F4F9),
+    background = Color(0xFFF3F2FA),
     surface = Color.White,
     surfaceVariant = Color(0xFFE9EEF6),
-    onSurface = Color(0xFF141925),
-    onBackground = Color(0xFF141925),
-    onSurfaceVariant = Color(0xFF566073),
+    onSurface = Color(0xFF1B1930),
+    onBackground = Color(0xFF1B1930),
+    onSurfaceVariant = Color(0xFF686478),
     outline = Color(0xFF6B788B),
-    outlineVariant = Color(0xFFDFE7EA),
+    outlineVariant = Color(0xFFE4E1F1),
     surfaceDim = Color(0xFFE0E7F0),
     surfaceBright = Color(0xFFFFFFFF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF7F9FC),
-    surfaceContainer = Color(0xFFEEF3FA),
-    surfaceContainerHigh = Color(0xFFE6F0F1),
+    surfaceContainerLow = Color(0xFFF7F6FD),
+    surfaceContainer = Color(0xFFECEAF6),
+    surfaceContainerHigh = Color(0xFFE8E4F6),
     surfaceContainerHighest = Color(0xFFE0E8F3),
 )
 
@@ -69,20 +70,20 @@ private val dark = darkColorScheme(
     secondary = Color(0xFFB9CBE8),
     secondaryContainer = Color(0xFF24354D),
     onSecondaryContainer = Color(0xFFD6E6FE),
-    background = Color(0xFF0D1017),
-    surface = Color(0xFF171C26),
-    surfaceVariant = Color(0xFF222937),
+    background = Color(0xFF111019),
+    surface = Color(0xFF1C1B29),
+    surfaceVariant = Color(0xFF292737),
     onSurface = Color(0xFFECF3F6),
     onBackground = Color(0xFFECF3F6),
     onSurfaceVariant = Color(0xFFAEB9CA),
     outline = Color(0xFF8493A7),
-    outlineVariant = Color(0xFF303747),
+    outlineVariant = Color(0xFF353344),
     surfaceDim = Color(0xFF10151E),
     surfaceBright = Color(0xFF303C4E),
     surfaceContainerLowest = Color(0xFF0E131A),
     surfaceContainerLow = Color(0xFF171E2A),
     surfaceContainer = Color(0xFF1B2533),
-    surfaceContainerHigh = Color(0xFF222937),
+    surfaceContainerHigh = Color(0xFF292737),
     surfaceContainerHighest = Color(0xFF293548),
 )
 
@@ -95,7 +96,7 @@ internal fun formColors() = androidx.compose.material3.OutlinedTextFieldDefaults
 
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(9.dp),
-    medium = RoundedCornerShape(10.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(13.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(20.dp),
 )
 
 private val typography = Typography(
@@ -114,10 +115,10 @@ private val typography = Typography(
 internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
     val colors = when {
         amoled -> dark.copy(
-            background = Color.Black, surface = Color(0xFF0B0D12), surfaceDim = Color.Black,
+            background = Color.Black, surface = Color(0xFF101017), surfaceDim = Color.Black,
             surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080B10),
-            surfaceContainer = Color(0xFF151921), surfaceContainerHigh = Color(0xFF1B202B),
-            surfaceContainerHighest = Color(0xFF222936), surfaceVariant = Color(0xFF1B202B),
+            surfaceContainer = Color(0xFF191823), surfaceContainerHigh = Color(0xFF211E30),
+            surfaceContainerHighest = Color(0xFF222936), surfaceVariant = Color(0xFF211E30),
         )
         useDark -> dark
         else -> light
@@ -128,12 +129,31 @@ internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composabl
         Accent.Blue -> if (darkInk) colors.copy(primary = Color(0xFF98BAFF), onPrimary = Color(0xFF062C61),
             primaryContainer = Color(0xFF203A65), onPrimaryContainer = Color(0xFFE0EEFF))
         else colors.copy(primary = Color(0xFF164FCC), primaryContainer = Color(0xFFDEE9FF), onPrimaryContainer = Color(0xFF103A7A))
-        Accent.Purple -> if (darkInk) colors.copy(primary = Color(0xFFD4B6FF), onPrimary = Color(0xFF301252),
-            primaryContainer = Color(0xFF492B68), onPrimaryContainer = Color(0xFFF0E1FF))
-        else colors.copy(primary = Color(0xFF6635A1), primaryContainer = Color(0xFFEFE1FF), onPrimaryContainer = Color(0xFF401776))
+        Accent.Purple -> if (darkInk) colors.copy(primary = Color(0xFFC4B6FF), onPrimary = Color(0xFF211355),
+            primaryContainer = Color(0xFF3C3069), onPrimaryContainer = Color(0xFFECE7FF))
+        else colors.copy(primary = Color(0xFF5636C5), primaryContainer = Color(0xFFEBE6FF), onPrimaryContainer = Color(0xFF4026A4))
         Accent.Amber -> if (darkInk) colors.copy(primary = Color(0xFFFFBC70), onPrimary = Color(0xFF422200),
             primaryContainer = Color(0xFF603609), onPrimaryContainer = Color(0xFFFFE9CF))
         else colors.copy(primary = Color(0xFF904500), primaryContainer = Color(0xFFFFE5C9), onPrimaryContainer = Color(0xFF5F3000))
     }
     MaterialTheme(shapes = shapes, colorScheme = scheme, typography = typography, content = content)
 }
+
+@Composable
+internal fun spaceColor(): Color {
+    val amoled = MaterialTheme.colorScheme.background == Color.Black
+    return when (LocalReading.current.accent) {
+        Accent.Purple -> Color(if (amoled) 0xFF302379 else 0xFF4933B6)
+        Accent.Blue -> Color(if (amoled) 0xFF163779 else 0xFF244BB1)
+        Accent.Teal -> Color(if (amoled) 0xFF05403F else 0xFF00625D)
+        Accent.Amber -> Color(if (amoled) 0xFF622C10 else 0xFF92400B)
+    }
+}
+
+private val lightTiles = listOf(0xFFD1F2DE, 0xFFFFDFC5, 0xFFDCD6FC, 0xFFD6E8FE)
+private val darkTiles = listOf(0xFF12392F, 0xFF42291E, 0xFF302952, 0xFF192F4E)
+
+@Composable
+internal fun tileColor(index: Int) = Color(
+    (if (MaterialTheme.colorScheme.surface.luminance() < .4f) darkTiles else lightTiles)[index % 4]
+)

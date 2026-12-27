@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -165,6 +167,13 @@ internal fun PageScreen(
     val query = remember { TextFieldState() }
     var reader: WebView? by remember { mutableStateOf(null) }
     val url = Site.link(key.url, key.url)
+    val contacts = LocalContacts.current
+    if (key.kind == PageKind.Qms && url?.queryParameter("mid") == null) {
+        val listing = state.value as? Page.Listing
+        LaunchedEffect(listing, owner) {
+            if (listing != null) contacts.value = listing.entries
+        }
+    }
     val forumId = url?.queryParameter("showforum")
     val profileId = url?.queryParameter("showuser")?.takeIf { key.kind == PageKind.Profile }
     val topic = topicId(key.url).takeIf { key.kind == PageKind.Topic }
@@ -330,16 +339,22 @@ internal fun PageScreen(
                 else -> "Статья"
             }, back) {}
         }
+        val parent = page?.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
+        val reply: (() -> Unit)? = if (topic != null && parent != null) ({
+            if (quickReply != null) quickReply(parent, topic)
+            else compose(ComposerTarget(PostMode.Reply, parent, topic, null))
+        }) else null
+        val replyLabel = if (quickReply != null) "Быстрый ответ" else "Ответить"
+        val bottomReply = page?.pager != null && reply != null &&
+            windowWidthDp() >= 360 * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
         if (topic != null || chatRoute) {
             val position = page?.pager?.let { pager ->
                 pager.count?.let { "Стр. ${pager.page} / $it" } ?: "Стр. ${pager.page}"
             } ?: page?.pageNumber?.takeIf(String::isNotBlank)?.let { "Стр. $it" }
             ReaderBar(page?.title ?: chat?.reader?.title ?: if (chatRoute) "Диалог QMS" else "Тема", back, position) {
-                val parent = page?.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") }
-                if (topic != null && parent != null) IconButton(onClick = {
-                    if (quickReply != null) quickReply(parent, topic)
-                    else compose(ComposerTarget(PostMode.Reply, parent, topic, null))
-                }) { Icon(painterResource(R.drawable.ic_reply), if (quickReply != null) "Быстрый ответ" else "Ответить") }
+                if (!bottomReply && reply != null) IconButton(onClick = reply) {
+                    Icon(painterResource(R.drawable.ic_reply), replyLabel)
+                }
                 if (topic != null && page != null) IconButton(onClick = {
                     if (showFind) closeFind() else showFind = true
                 }) { Icon(painterResource(R.drawable.ic_search), "Найти на странице") }
@@ -405,6 +420,37 @@ internal fun PageScreen(
                             if (showFind) closeFind() else showFind = true
                         }
                     }
+                }
+            }
+        }
+        if (topic != null && page != null && !showFind) {
+            LazyRow(Modifier.fillMaxWidth().background(spaceColor()), contentPadding = PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item { HeaderChip("Тема", R.drawable.nav_forum, true) {
+                    reader?.evaluateJavascript("document.querySelector('.forum-post > details')?.removeAttribute('open')", null)
+                    reader?.pageUp(true)
+                } }
+                item { HeaderChip("Шапка", R.drawable.ic_category) {
+                    val first = page.pager?.first
+                    if (first != null && page.pager.page != 1) navigate(first) else {
+                        reader?.evaluateJavascript("document.querySelector('.forum-post > details')?.setAttribute('open','')", null)
+                        reader?.pageUp(true)
+                    }
+                } }
+                item { HeaderChip("Вложения", R.drawable.ic_attachment) { openAttachments(topic) } }
+                item { HeaderChip("Заметки", R.drawable.ic_note) { notes(topic, page.title) } }
+            }
+        }
+        if (chatRoute && !showFind && contacts.value.isNotEmpty()) {
+            val member = url?.queryParameter("mid")
+            val recent = remember(contacts.value, member) {
+                contacts.value.sortedByDescending { Site.link(it.key.url, it.key.url)?.queryParameter("mid") == member }.take(8)
+            }
+            LazyRow(Modifier.fillMaxWidth().background(spaceColor()), contentPadding = PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(recent, key = { it.key.url }) { contact ->
+                    HeaderChip(contact.title, R.drawable.ic_chat,
+                        Site.link(contact.key.url, contact.key.url)?.queryParameter("mid") == member) { navigate(contact.key) }
                 }
             }
         }
@@ -607,7 +653,12 @@ internal fun PageScreen(
                         refreshing = state.manualRefresh, onRefresh = viewModel::refresh,
                         onReady = onReaderReady,
                     )
-                    if (content.pager != null) PageNavigation(content.pager, navigate, showEnds = topic != null)
+                    if (content.pager != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { PageNavigation(content.pager, navigate, showEnds = topic != null) }
+                        if (bottomReply) androidx.compose.material3.FilledIconButton(
+                            onClick = reply, modifier = Modifier.padding(end = 8.dp)
+                        ) { Icon(painterResource(R.drawable.ic_reply), replyLabel) }
+                    }
                     else if (content.previous != null || content.next != null) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -783,7 +834,8 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
     val colors = MaterialTheme.colorScheme
     if (item.key.kind == PageKind.Qms && actions == null) {
         val thread = qmsThreadUrl(item.key.url)
-        Row(Modifier.fillMaxWidth().background(if (item.unread) colors.primary.copy(alpha = .07f) else colors.surface)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clip(MaterialTheme.shapes.medium)
+            .background(if (item.unread) colors.primaryContainer else colors.surface)
             .clickable(role = Role.Button, onClick = open).padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (thread) Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(22.dp),
@@ -801,13 +853,13 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                 .padding(horizontal = 7.dp, vertical = 2.dp).semantics { stateDescription = item.summary },
                 style = MaterialTheme.typography.labelMedium, color = colors.onPrimary)
         }
-        HorizontalDivider(Modifier.padding(start = if (thread) 48.dp else 62.dp), color = colors.outlineVariant)
         return
     }
-    val background = if (item.unread) colors.primary.copy(alpha = .07f) else colors.surface
+    val background = if (item.unread) androidx.compose.ui.graphics.lerp(colors.surface, colors.primary, .09f) else colors.surface
     val foreground = colors.onSurface
     Box(
-        Modifier.fillMaxWidth().background(background),
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.medium).background(background),
     ) {
         if (item.unread) {
             Spacer(Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 10.dp)
@@ -844,14 +896,13 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                     maxLines = if (compact && item.key.kind == PageKind.Topic) 1 else if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
             if (compact && news && item.image != null && showImage) {
-                AsyncImage(item.image, null, Modifier.padding(end = 16.dp, top = 9.dp, bottom = 9.dp)
-                    .size(width = 82.dp, height = 62.dp).clip(MaterialTheme.shapes.medium)
+                AsyncImage(item.image, null, Modifier.padding(end = 10.dp, top = 8.dp, bottom = 8.dp)
+                    .size(width = 70.dp, height = 54.dp).clip(MaterialTheme.shapes.medium)
                     .background(colors.surfaceContainerHigh), contentScale = ContentScale.Crop)
             }
             if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
         }
     }
-    HorizontalDivider(Modifier.padding(start = 16.dp, end = 12.dp), color = colors.outlineVariant)
 }
 
 @Composable
@@ -868,10 +919,9 @@ internal fun TopicOverflow(
     description: String = "Меню темы",
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     IconButton(onClick = { setExpanded(true) }, enabled = enabled) {
         Icon(painterResource(R.drawable.ic_more_vert), description,
-            tint = if (unread) colors.primary else colors.onSurfaceVariant)
+            tint = if (unread) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
     }
     DropdownMenu(expanded, onDismissRequest = { setExpanded(false) }, content = content)
 }
@@ -964,4 +1014,8 @@ private fun DeviceList(page: Page.Listing, open: (PageKey) -> Unit) {
             HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
+}
+
+internal val LocalContacts = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<List<Entry>>> {
+    error("Missing session")
 }

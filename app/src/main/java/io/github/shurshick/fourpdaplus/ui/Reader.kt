@@ -66,8 +66,8 @@ internal fun Reader(
     val muted = colors.onSurfaceVariant.toArgb().css()
     val line = colors.outlineVariant.toArgb().css()
     val surface = colors.surfaceContainer.toArgb().css()
-    val accent = colors.primaryContainer.toArgb().css()
-    val accentInk = colors.onPrimaryContainer.toArgb().css()
+    val accent = spaceColor().toArgb().css()
+    val accentInk = "#ffffff"
     var photo by remember(key) { mutableStateOf<String?>(null) }
     photo?.let { url -> PhotoViewer(url, { photo = null }, { photo = null; onLink(url) }) }
     val reading = LocalReading.current
@@ -97,7 +97,7 @@ internal fun Reader(
         blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-inline-start: 3px solid $link }
         ${if (topic) """
         body { max-width: 74ch; padding: 6px 8px 12px; font-family: system-ui, sans-serif;
-          --post-surface: ${colors.surface.toArgb().css()}; --post-header: ${colors.surfaceContainerHigh.toArgb().css()};
+          --post-surface: ${colors.surface.toArgb().css()}; --post-header: ${colors.surfaceContainerLow.toArgb().css()};
           --post-line: $line; --post-muted: $muted; --post-quote: $link; --post-down: ${colors.error.toArgb().css()} }
         $TOPIC_POST_STYLES
         .post-signature:not(.show-signature) { display: none }
@@ -107,15 +107,16 @@ internal fun Reader(
           display: flex; flex-direction: column; justify-content: flex-end }
         .qms-date { color: $muted; text-align: center; font-size: .75rem; margin: 12px auto 6px; background: $surface; padding: 3px 10px; border-radius: 12px }
         .qms-message { box-sizing: border-box; width: fit-content; max-width: 89%; min-width: min(9ch, 100%);
-          align-self: flex-start; flex: none; border-radius: 14px 14px 14px 4px; padding: 6px 11px 7px; margin: 2px 0 3px;
-          background: $surface; line-height: 1.45; border: 1px solid $line }
+          align-self: flex-start; flex: none; border-radius: 17px 17px 17px 5px; padding: 8px 13px; margin: 3px 0 4px;
+          background: ${colors.surface.toArgb().css()}; line-height: 1.43 }
         .qms-message header { display: flex; justify-content: space-between; align-items: baseline;
           gap: 0 12px; flex-wrap: wrap; margin-bottom: 2px; color: $muted; font-size: .72rem }
         .qms-message header small { color: inherit; font-size: inherit; white-space: nowrap }
         .qms-message p { margin: 2px 0 }
-        .qms-message.qms-sent { align-self: flex-end; border-radius: 14px 14px 4px 14px;
+        .qms-message.qms-sent { align-self: flex-end; border-radius: 17px 17px 5px 17px;
           background: $accent; color: $accentInk; border-color: transparent }
         .qms-sent header, .qms-sent a { color: $accentInk }
+        .qms-sent blockquote, .qms-sent details { background: rgba(0,0,0,.18); color: $accentInk }
         """ else ""}
         .overview { display:flex; gap:12px; align-items:center; margin-bottom:16px }
         .overview > div { flex:1; min-width:0 }

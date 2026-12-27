@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
             }
             SideEffect {
                 val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0x33000000)
-                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+                enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0), navigationBarStyle = bars)
             }
             CompositionLocalProvider(LocalReading provides reading) {
                 FourPdaTheme(dark, choice == ThemeChoice.Amoled) {

@@ -93,6 +93,12 @@ internal class FavoritesModel(
 
     private var opened = false
 
+    private suspend fun savedList() = try {
+        cache.get(owner)?.let { data -> withContext(Dispatchers.Default) { parseFavoriteSnapshot(data) } }
+    } catch (_: SQLiteException) { null } catch (_: JSONException) { null }
+
+    suspend fun preview(): List<Favorite> = if (state.value.loaded) state.value.items else savedList()?.second?.items.orEmpty()
+
     fun open() {
         if (opened) {
             load(state.value.options, append = false, background = true)
@@ -101,9 +107,7 @@ internal class FavoritesModel(
         opened = true
         mutable.update { it.copy(loading = true) }
         viewModelScope.launch {
-            val saved = try {
-                cache.get(owner)?.let { data -> withContext(Dispatchers.Default) { parseFavoriteSnapshot(data) } }
-            } catch (_: SQLiteException) { null } catch (_: JSONException) { null }
+            val saved = savedList()
             mutable.update {
                 if (saved == null) it.copy(loading = false)
                 else it.copy(loading = false, loaded = true, cached = true, items = saved.second.items,

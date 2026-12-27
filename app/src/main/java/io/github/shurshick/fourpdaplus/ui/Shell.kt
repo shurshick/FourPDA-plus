@@ -9,6 +9,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +33,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -127,8 +129,11 @@ internal fun Shell(
         if (previousAccount != null && previousAccount !== account) app.alerts.clearNotifications()
         previousAccount = account
     }
-    TabHost { initial ->
-        TabContent(app, theme, onTheme, openExternal, incoming, onIncomingHandled, account, qmsDrafts, initial)
+    val contacts = remember(account) { mutableStateOf(emptyList<io.github.shurshick.fourpdaplus.data.Entry>()) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalContacts provides contacts) {
+        TabHost { initial ->
+            TabContent(app, theme, onTheme, openExternal, incoming, onIncomingHandled, account, qmsDrafts, initial)
+        }
     }
 }
 
@@ -190,7 +195,7 @@ private fun TabContent(
     val attachmentsOwnBar = route == "attachments/{topic}" || route == "file/{url}"
     val compactReader = pageKind in setOf(PageKind.Topic.name, PageKind.Article.name, PageKind.Device.name, PageKind.Rules.name) ||
         pageKind == PageKind.Qms.name && current?.arguments?.getString("url")?.let(::qmsThreadUrl) == true
-    val toolbarTitle = if (section == Section.News) "Мой 4PDA" else section?.title ?: when (route) {
+    val toolbarTitle = if (section == Section.News) "FourPDA+" else section?.title ?: when (route) {
         "devices" -> "DevDB"
         "feed" -> "Новости"
         "account" -> "Аккаунт 4PDA"
@@ -265,17 +270,23 @@ private fun TabContent(
             restoreState = destination != Section.News
         }
     }
+    val openFavorite: (io.github.shurshick.fourpdaplus.data.Favorite) -> Unit = { item ->
+        scope.launch {
+            val saved = if (favoriteOpening == FavoriteOpening.Resume) app.savedTopic(account, item.entry.key) else null
+            nav.openPage(favoriteOpening.destination(item, saved))
+        }
+    }
     Scaffold(
+        contentColor = MaterialTheme.colorScheme.onBackground,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (route?.startsWith("quick/") != true && !compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
-                expandedHeight = 52.dp,
+                expandedHeight = 48.dp,
                 title = { Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (section == Section.News) Icon(painterResource(R.drawable.ic_brand), null,
-                        Modifier.padding(end = 7.dp).size(27.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(toolbarTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = spaceColor(),
+                    navigationIconContentColor = Color.White, titleContentColor = Color.White, actionIconContentColor = Color.White),
                 navigationIcon = {
                     if (section == null) IconButton(onClick = { nav.popBackStack() }) {
                         Icon(painterResource(R.drawable.ic_back), "Назад")
@@ -285,7 +296,7 @@ private fun TabContent(
                     if (section == Section.News) {
                         app.backgroundDownload?.takeIf { it.currentOwner }?.let { download ->
                             IconButton(onClick = { nav.navigate(download.route) }) {
-                                Icon(painterResource(R.drawable.ic_offline), "Фоновая загрузка", tint = MaterialTheme.colorScheme.primary)
+                                Icon(painterResource(R.drawable.ic_offline), "Фоновая загрузка", tint = Color.White)
                             }
                         }
                         IconButton(onClick = { nav.navigate("devices") }) {
@@ -334,7 +345,12 @@ private fun TabContent(
             if (section != null && !wide) AppDock(section, switch)
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()).background(spaceColor())
+            .padding(top = padding.calculateTopPadding(), start = padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                end = padding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)).consumeWindowInsets(padding)
+            .then(if (section !in listOf(Section.Forum, Section.News) && !compactReader && !editorOwnBar && !attachmentsOwnBar && route?.startsWith("quick/") != true)
+                Modifier.clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) else Modifier)
+            .background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
             if (wide && section != null) AppRail(section, switch, Modifier.align(Alignment.TopStart))
             NavHost(nav, Section.News.name, Modifier.padding(start = if (wide && section != null) 96.dp else 0.dp).widthIn(max = 760.dp).fillMaxSize(),
                 enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
@@ -343,7 +359,7 @@ private fun TabContent(
                 composable(Section.News.name) {
                     RemotePage(app, Site.allNews, nav, openExternal, home = {
                         HomeHeader(app.history, account?.id ?: "guest", { nav.openPage(it) },
-                            { nav.navigate("history") }, { nav.navigate("feed") })
+                            { nav.navigate("history") }, { nav.navigate("feed") }, favorites, openFavorite, switch)
                     })
                 }
                 composable("feed") { RemotePage(app, Site.allNews, nav, openExternal) }
@@ -356,12 +372,16 @@ private fun TabContent(
                     val forumState = rememberSaveableStateHolder()
                     Column(Modifier.fillMaxSize()) {
                         ForumTabs(tab) { tab = it }
-                        forumState.SaveableStateProvider(tab.name) {
-                            when (tab) {
-                                ForumTab.Sections -> Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) })
-                                ForumTab.Devices -> DeviceCatalog(nav)
-                                ForumTab.Mentions -> RemotePage(app, Site.mentions, nav, openExternal, account, favorites)
-                                ForumTab.History -> HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
+                        Box(Modifier.fillMaxSize().background(spaceColor()).clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                            .background(MaterialTheme.colorScheme.background)) {
+                            forumState.SaveableStateProvider(tab.name) {
+                                when (tab) {
+                                    ForumTab.Sections -> Catalog(app, null, { nav.navigate("catalog/$it") }, { nav.openPage(it) },
+                                        account?.id ?: "guest", { tab = ForumTab.History })
+                                    ForumTab.Devices -> DeviceCatalog(nav)
+                                    ForumTab.Mentions -> RemotePage(app, Site.mentions, nav, openExternal, account, favorites)
+                                    ForumTab.History -> HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
+                                }
                             }
                         }
                     }
@@ -374,12 +394,7 @@ private fun TabContent(
                             { page -> scope.launch { nav.openPage(app.resumeTopic(account, page)) } },
                             { sharePage(context, it) },
                             { topic, title -> nav.openNotes(topic, title) },
-                            openFavorite = { item ->
-                                scope.launch {
-                                    val saved = if (favoriteOpening == FavoriteOpening.Resume) app.savedTopic(account, item.entry.key) else null
-                                    nav.openPage(favoriteOpening.destination(item, saved))
-                                }
-                            },
+                            openFavorite = openFavorite,
                         )
                     }
                 }
@@ -738,6 +753,8 @@ private fun Catalog(
     parent: String?,
     openSection: (String) -> Unit,
     openPage: (PageKey) -> Unit,
+    owner: String = "guest",
+    history: (() -> Unit)? = null,
 ) {
     var sections by remember { mutableStateOf<List<ForumSection>?>(null) }
     LaunchedEffect(app) { sections = app.catalog.sections() }
@@ -745,14 +762,27 @@ private fun Catalog(
     val children = all.filter { it.parent == parent }
     val parentSection = all.firstOrNull { it.id == parent }
     val groups = remember(all) { all.groupBy { it.parent } }
-    LazyColumn {
+    var query by rememberSaveable(parent) { mutableStateOf("") }
+    val visible = if (query.isBlank()) children else all.filter { it.title.contains(query.trim(), ignoreCase = true) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    LazyColumn(state = list) {
+        if (parent == null && history != null) {
+            item { SearchField("Найти раздел", query) { query = it } }
+            if (query.isBlank()) item {
+                ForumShortcuts(app, children, owner, openSection, openPage, history) {
+                    scope.launch { list.animateScrollToItem(2) }
+                }
+            }
+            item { SectionHeading(if (query.isBlank()) "Все разделы" else "Найдено: " + visible.size) }
+        }
         if (parentSection != null) {
             item { Title(parentSection.title) }
             if (parentSection.hasTopics) item {
                 CatalogRow("Темы раздела", "") { openPage(Site.forum(parentSection.id)) }
             }
         }
-        items(children, key = { it.id }) { item ->
+        items(visible, key = { it.id }) { item ->
             val sectionsBelow = groups[item.id].orEmpty()
             val summary = if (parent == null && LocalReading.current.subsections && item.description.isBlank()) {
                 sectionsBelow.take(3).joinToString("  ·  ") { it.title }
@@ -767,8 +797,9 @@ private fun Catalog(
 @Composable
 private fun CatalogRow(title: String, description: String, leading: (@Composable () -> Unit)? = null, preview: Boolean = false, action: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(role = Role.Button, onClick = action)
-            .padding(horizontal = 16.dp, vertical = if (leading == null) 10.dp else 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface).clickable(role = Role.Button, onClick = action)
+            .padding(horizontal = 11.dp, vertical = if (leading == null) 14.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -783,9 +814,8 @@ private fun CatalogRow(title: String, description: String, leading: (@Composable
                 style = MaterialTheme.typography.bodySmall)
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null,
-            Modifier.padding(start = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Modifier.padding(start = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    HorizontalDivider(Modifier.background(MaterialTheme.colorScheme.surface).padding(start = if (leading == null) 16.dp else 62.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable

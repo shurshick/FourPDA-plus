@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -395,12 +396,12 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
         }
     }
     WritingScreen(requestClose) {
-        Row(Modifier.fillMaxWidth().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(spaceColor()).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = requestClose, enabled = !saving) {
-                Icon(painterResource(R.drawable.ic_back), "Отмена")
+                Icon(painterResource(R.drawable.ic_back), "Отмена", tint = androidx.compose.ui.graphics.Color.White)
             }
-            Text(if (seed.id == 0L) "Новая заметка" else "Заметка", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            androidx.compose.material3.Button(shape = MaterialTheme.shapes.medium, onClick = {
+            Text(if (seed.id == 0L) "Новая заметка" else "Заметка", Modifier.weight(1f), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
+            androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, onClick = {
                 saving = true
                 scope.launch {
                     try {

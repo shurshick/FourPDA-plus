@@ -19,7 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -50,12 +51,12 @@ internal fun NewQmsDialog(model: PageViewModel, state: PageState, recipient: Str
         if (message.text.isEmpty() && title.text.isEmpty() && state.media.isEmpty()) close() else discard = true
     }
     WritingScreen(::back) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = !sending, onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Отмена") }
+        Row(Modifier.fillMaxWidth().background(spaceColor()).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(enabled = !sending, onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Отмена", tint = androidx.compose.ui.graphics.Color.White) }
             Initial(recipient)
             Column(Modifier.padding(horizontal = 10.dp)) {
-                Text(recipient, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Новый диалог", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(recipient, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Новый диалог", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White)
             }
         }
         HorizontalDivider(color = colors.outlineVariant)
@@ -82,6 +83,7 @@ internal fun NewQmsDialog(model: PageViewModel, state: PageState, recipient: Str
                 })
         }
         QmsFiles(model, state, sending, error)
+        MediaShortcuts(model, !sending)
         Row(Modifier.fillMaxWidth().background(colors.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { AttachMedia(model, !sending, state.media.size) }
@@ -112,18 +114,67 @@ internal fun AttachMedia(model: PageViewModel, enabled: Boolean, count: Int? = n
 internal fun WritingScreen(onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
-        val light = MaterialTheme.colorScheme.surface.luminance() > .5f
+        val light = MaterialTheme.colorScheme.surface == androidx.compose.ui.graphics.Color.White
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
                 val bars = WindowCompat.getInsetsController(window, view)
-                bars.isAppearanceLightStatusBars = light
+                bars.isAppearanceLightStatusBars = false
                 bars.isAppearanceLightNavigationBars = light
             }
         }
         Surface(Modifier.fillMaxSize()) {
+            Box(Modifier.wrapContentHeight(Alignment.Top).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(spaceColor()))
             Column(Modifier.safeDrawingPadding().imePadding().wrapContentWidth().widthIn(max = 720.dp).fillMaxHeight()) {
                 content()
             }
+        }
+    }
+}
+
+@Composable
+internal fun MediaShortcuts(model: PageViewModel, enabled: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
+    val pictures = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents(), model::selectMedia)
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pending
+        pending = null
+        if (uri != null) {
+            if (success) model.selectMedia(listOf(uri)) else model.discardPhoto(uri)
+        }
+    }
+    fun unavailable() {
+        android.widget.Toast.makeText(context, "Не удалось открыть приложение", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        TextButton(enabled = enabled, onClick = {
+            try { pictures.launch("image/*") } catch (_: android.content.ActivityNotFoundException) { unavailable() }
+        }) {
+            Icon(painterResource(R.drawable.ic_gallery), null, Modifier.size(18.dp))
+            Text("Галерея", Modifier.padding(start = 5.dp))
+        }
+        TextButton(enabled = enabled && pending == null, onClick = {
+            scope.launch {
+                try {
+                    val uri = model.preparePhoto()
+                    pending = uri
+                    capture.launch(uri)
+                } catch (_: java.io.IOException) {
+                    unavailable()
+                } catch (_: android.content.ActivityNotFoundException) {
+                    pending?.let(model::discardPhoto)
+                    pending = null
+                    unavailable()
+                } catch (_: SecurityException) {
+                    pending?.let(model::discardPhoto)
+                    pending = null
+                    unavailable()
+                }
+            }
+        }) {
+            Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(18.dp))
+            Text("Камера", Modifier.padding(start = 5.dp))
         }
     }
 }

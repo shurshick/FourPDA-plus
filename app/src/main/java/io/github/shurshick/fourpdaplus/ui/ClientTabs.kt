@@ -33,7 +33,7 @@ internal class TabStores : ViewModel() {
 }
 
 internal class ClientTabs(val count: Int, val show: () -> Unit, val open: (PageKey?) -> Unit,
-    val label: (String) -> Unit)
+    val label: (String) -> Unit, val otherTabs: Map<Int, String>, val select: (Int) -> Unit)
 
 internal val LocalTabs = staticCompositionLocalOf<ClientTabs> { error("Missing tab host") }
 
@@ -49,13 +49,15 @@ internal fun TabHost(content: @Composable (PageKey?) -> Unit) {
     var titles by rememberSaveable { mutableStateOf(emptyMap<Int, String>()) }
     var pending by remember { mutableStateOf<PageKey?>(null) }
     val id = active
-    val tabs = remember(id, ids.size) {
+    val tabs = remember(id, ids, titles) {
         ClientTabs(ids.size, { picker = true }, { page ->
             pending = page
             active = next++
             ids = ids + active
             picker = false
-        }, { title -> titles = titles + (id to title.take(160)) })
+        }, { title -> titles = titles + (id to title.take(160)) },
+            ids.filter { it != id }.associateWith { titles[it] ?: "Вкладка $it" },
+            { tab -> if (tab in ids) active = tab })
     }
     saved.SaveableStateProvider(id) {
         CompositionLocalProvider(LocalTabs provides tabs, LocalViewModelStoreOwner provides stores.owner(id)) {

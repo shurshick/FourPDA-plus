@@ -213,6 +213,7 @@ internal class PageViewModel(
     }
 
     fun qmsDialogHandled() {
+        state.value.media.forEach { discardPhoto(it.uri) }
         uploaded.clear()
         mutableState.update { it.copy(newQmsPage = null, qmsError = null, media = emptyList()) }
     }
@@ -238,14 +239,34 @@ internal class PageViewModel(
     private val uploaded = mutableMapOf<Uri, String>()
     private var uploading: Job? = null
 
+    private val photos = mutableMapOf<Uri, java.io.File>()
+
+    suspend fun preparePhoto(): Uri {
+        val context = requireNotNull(app)
+        val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val folder = java.io.File(context.cacheDir, "shared-images").apply { mkdirs() }
+            java.io.File.createTempFile("QMS-", ".jpg", folder)
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".images", file)
+        photos[uri] = file
+        return uri
+    }
+
+    fun discardPhoto(uri: Uri) {
+        val file = photos.remove(uri) ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { file.delete() }
+    }
+
     fun selectMedia(uris: List<Uri>) {
         val store = app?.drafts ?: return
         if (state.value.qmsSending || uris.isEmpty()) return
         mutableState.update { it.copy(qmsSending = true, qmsError = null) }
         viewModelScope.launch {
             val files = uris.distinct().mapNotNull { store.openAttachment(it) }
+            val invalid = files.size != uris.distinct().size || files.any { it.size == 0L }
+            if (invalid) uris.forEach(::discardPhoto)
             mutableState.update { old ->
-                if (files.size != uris.distinct().size || files.any { it.size == 0L }) {
+                if (invalid) {
                     old.copy(qmsSending = false, qmsError = "Файл пуст или недоступен. Список не изменён.")
                 } else old.copy(qmsSending = false, media = (old.media + files).distinctBy { it.uri })
             }
@@ -254,6 +275,7 @@ internal class PageViewModel(
 
     fun removeMedia(uri: Uri) {
         if (state.value.qmsSending) return
+        discardPhoto(uri)
         uploaded.remove(uri)
         mutableState.update { old -> old.copy(media = old.media.filterNot { it.uri == uri }, qmsError = null) }
     }
@@ -300,6 +322,7 @@ internal class PageViewModel(
         polling?.cancel()
         withUploads(current) { ids ->
             val result = repository.sendQms(key, chat, text, ids)
+            if (result != null) current.media.forEach { discardPhoto(it.uri) }
             if (result != null && qmsDraft.text.toString().trim() == text) qmsDraft.clearText()
             mutableState.update {
                 if (result == null) it.copy(qmsSending = false,

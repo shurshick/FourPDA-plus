@@ -17,23 +17,24 @@ import coil3.compose.AsyncImage
 import io.github.shurshick.fourpdaplus.R
 import io.github.shurshick.fourpdaplus.data.ForumSection
 
+internal fun forumGlyph(section: ForumSection) = when (section.id) {
+    "200" -> R.drawable.category_admin
+    "281" -> R.drawable.category_android
+    "295" -> R.drawable.category_phone
+    "442" -> R.drawable.category_layers
+    "103" -> R.drawable.category_media
+    "763" -> R.drawable.category_watch
+    "202" -> R.drawable.category_devices
+    "607" -> R.drawable.category_computer
+    "236" -> R.drawable.category_navigation
+    "203" -> R.drawable.category_more
+    "256" -> R.drawable.category_market
+    else -> R.drawable.category_folder
+}
+
 @Composable
 internal fun ForumSectionIcon(section: ForumSection) {
-    val glyph = when (section.id) {
-        "200" -> R.drawable.category_admin
-        "281" -> R.drawable.category_android
-        "295" -> R.drawable.category_phone
-        "442" -> R.drawable.category_layers
-        "103" -> R.drawable.category_media
-        "763" -> R.drawable.category_watch
-        "202" -> R.drawable.category_devices
-        "607" -> R.drawable.category_computer
-        "236" -> R.drawable.category_navigation
-        "203" -> R.drawable.category_more
-        "256" -> R.drawable.category_market
-        else -> R.drawable.category_folder
-    }
-    SectionGlyph(glyph, section.iconUrl.takeIf { section.parent != null })
+    SectionGlyph(forumGlyph(section), section.iconUrl.takeIf { section.parent != null })
 }
 
 @Composable
