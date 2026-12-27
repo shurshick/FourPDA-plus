@@ -40,9 +40,13 @@ internal interface PostDrafts {
     @Query("DELETE FROM post_drafts WHERE owner = :owner AND target = :target")
     suspend fun remove(owner: String, target: String)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM post_drafts WHERE attachmentUri = :uri)")
-    suspend fun usesAttachment(uri: String): Boolean
+    @Query("SELECT attachmentUri FROM post_drafts WHERE attachmentUri IS NOT NULL")
+    suspend fun attachmentPaths(): List<String>
 }
+
+// Single-URI drafts from earlier builds are also valid one-line lists.
+internal fun String?.draftPaths() = this.orEmpty().lines().filter(String::isNotBlank).distinct()
+internal fun Collection<String>.draftValue() = distinct().joinToString("\n").ifEmpty { null }
 
 internal class PostDraftStore(private val dao: PostDrafts, private val resolver: ContentResolver) {
     private val changes = Mutex()
@@ -51,22 +55,25 @@ internal class PostDraftStore(private val dao: PostDrafts, private val resolver:
 
     suspend fun save(draft: PostDraft) = changes.withLock { replace(draft) }
 
-    suspend fun attach(draft: PostDraft, uri: Uri): Boolean = changes.withLock {
+    suspend fun attach(draft: PostDraft, uris: List<Uri>): String? = changes.withLock {
         withContext(Dispatchers.IO + NonCancellable) {
-            val granted = try {
-                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                true
-            } catch (_: SecurityException) {
-                false
+            val paths = draft.attachmentUri.draftPaths().toMutableList()
+            for (uri in uris) {
+                try {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    paths.add(uri.toString())
+                } catch (_: SecurityException) {
+                    // Temporary grant only.
+                }
             }
-            val path = uri.toString()
+            val value = paths.draftValue()
             try {
-                replace(draft.copy(attachmentUri = path.takeIf { granted }))
+                replace(draft.copy(attachmentUri = value))
             } catch (error: SQLiteException) {
-                if (granted) releaseUnused(path)
+                value?.let { releaseUnused(it) }
                 throw error
             }
-            granted
+            value
         }
     }
 
@@ -82,10 +89,10 @@ internal class PostDraftStore(private val dao: PostDrafts, private val resolver:
         old?.attachmentUri?.takeUnless { it == draft.attachmentUri }?.let { releaseUnused(it) }
     }
 
-    private suspend fun releaseUnused(uri: String) {
-        if (dao.usesAttachment(uri)) return
+    private suspend fun releaseUnused(paths: String) {
+        val retained = dao.attachmentPaths().flatMap { it.draftPaths() }.toSet()
         withContext(Dispatchers.IO) {
-            try {
+            for (uri in paths.draftPaths() - retained) try {
                 resolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: SecurityException) {
                 // The document grant may already have been revoked.
@@ -94,6 +101,7 @@ internal class PostDraftStore(private val dao: PostDrafts, private val resolver:
     }
 
     suspend fun openAttachment(uri: Uri): PostFile? = withContext(Dispatchers.IO) {
+        if (uri.scheme != "content" || uri.toString().any { it == '\n' || it == '\r' }) return@withContext null
         try {
             resolver.openInputStream(uri)?.use { } ?: return@withContext null
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)

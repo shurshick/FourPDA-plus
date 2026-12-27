@@ -141,7 +141,7 @@ internal fun PageScreen(
     }
     var newQms by rememberSaveable { mutableStateOf(false) }
     if (newQms) {
-        NewQmsDialog((state.value as? Page.Listing)?.qmsRecipient.orEmpty(), state.qmsSending, state.qmsError, viewModel::createQms) {
+        NewQmsDialog(viewModel, state, (state.value as? Page.Listing)?.qmsRecipient.orEmpty(), state.qmsSending, state.qmsError, viewModel::createQms) {
             newQms = false
             viewModel.qmsDialogHandled()
         }
@@ -168,6 +168,10 @@ internal fun PageScreen(
     val forumId = url?.queryParameter("showforum")
     val profileId = url?.queryParameter("showuser")?.takeIf { key.kind == PageKind.Profile }
     val topic = topicId(key.url).takeIf { key.kind == PageKind.Topic }
+    var moderator by remember(key) { mutableStateOf(false) }
+    if (moderator && topic != null && owner != "guest") {
+        ModerationDialog(topic, viewModel) { moderator = false }
+    }
     val chatRoute = key.kind == PageKind.Qms && qmsThreadUrl(key.url)
     val page = state.value as? Page.Reader
     val chat = state.value as? Page.QmsChat
@@ -273,7 +277,7 @@ internal fun PageScreen(
     if (confirmReply && chat != null) AlertDialog(
         onDismissRequest = { confirmReply = false },
         title = { Text("Отправить ответ в QMS?") },
-        text = { Text(chat.reader.title) },
+        text = { Text(chat.reader.title + if (state.media.isEmpty()) "" else " · Файлов: " + state.media.size) },
         confirmButton = { TextButton(enabled = !state.qmsSending && !state.loading, onClick = {
             confirmReply = false
             viewModel.sendQms()
@@ -362,6 +366,7 @@ internal fun PageScreen(
                                 MenuAction("Заметки темы", { topicMenu = false }) { notes(topic, page.title) }
                             }
                             if (page != null && group == "people") {
+                                if (owner != "guest") MenuAction("Куратор темы", { topicMenu = false }) { moderator = true }
                                 MenuAction("Кто писал", { topicMenu = false }) {
                                     val writersUrl = forumHome.newBuilder().addQueryParameter("act", "Stats")
                                         .addQueryParameter("CODE", "who").addQueryParameter("t", topic).build()
@@ -521,8 +526,8 @@ internal fun PageScreen(
                     )
                     if (content.canReply) {
                         val confirm = LocalReading.current.confirmChat
-                        QmsComposer(viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError) {
-                            if (confirm) confirmReply = true else viewModel.sendQms()
+                        QmsComposer(viewModel, state, viewModel.qmsDraft, state.qmsSending, state.loading, state.qmsError) {
+                            if (confirm || state.media.isNotEmpty()) confirmReply = true else viewModel.sendQms()
                         }
                     }
                 }

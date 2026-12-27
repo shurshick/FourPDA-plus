@@ -113,6 +113,21 @@ internal class PageRepository(
         } catch (_: SQLiteException) { }
     }
 
+    suspend fun moderation(topic: String, url: okhttp3.HttpUrl): ModerationForm? {
+        if (!authorized() || !url.moderationFor(topic)) return null
+        val html = (http.get(url.toString()) as? FetchResult.Ok)?.page ?: return null
+        return withContext(Dispatchers.Default) { parseModeration(topic, html) }.takeIf { authorized() }
+    }
+
+    suspend fun moderate(form: ModerationForm, ids: Set<String>, destination: String?): Boolean {
+        if (!authorized() || !form.action.moderationFor(form.topic)) return false
+        val body = form.body(ids, destination)
+        val result = http.submit(form.action.toString(), body, form.source.toString())
+        return result is FetchResult.Ok && authorized() && withContext(Dispatchers.Default) {
+            org.jsoup.Jsoup.parse(result.page.html).select(".errorwrap, .form-error, .msgbox.error, form#auth").isEmpty()
+        }
+    }
+
     suspend fun loadReputation(action: ReputationAction): ReputationForm? {
         if (!authorized() || owner == action.member) return null
         return http.loadReputationForm(action)?.takeIf { authorized() }
@@ -133,9 +148,20 @@ internal class PageRepository(
         return http.vote(post, positive)
     }
 
-    suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String): PageKey? {
+    suspend fun uploadMedia(key: PageKey, file: PostFile, resolver: android.content.ContentResolver, progress: (Int) -> Unit = {}): String? {
+        if (key.kind != PageKind.Qms || file.size == 0L) return null
+        for (check in listOf(true, false)) {
+            if (!authorized()) return null
+            val reply = http.uploadQms(qmsUploadBody(file, resolver, check, progress), key.url) as? FetchResult.Ok ?: return null
+            val id = qmsUploadResult(reply.page.html) ?: return null
+            if (id != "0") return id.takeIf { authorized() }
+        }
+        return null
+    }
+
+    suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String, ids: List<String> = emptyList()): PageKey? {
         if (!authorized() || key.kind != PageKind.Qms) return null
-        return createQmsThread(http, key, recipient, title, text)?.takeIf { authorized() }
+        return createQmsThread(http, key, recipient, title, text, ids)?.takeIf { authorized() }
     }
 
     suspend fun removeQms(key: PageKey, item: QmsRemoval, current: Page): Page? {
@@ -153,14 +179,17 @@ internal class PageRepository(
         }
     }
 
-    suspend fun sendQms(key: PageKey, previous: Page.QmsChat, text: String): Page.QmsChat? {
+    suspend fun sendQms(key: PageKey, previous: Page.QmsChat, text: String, ids: List<String> = emptyList()): Page.QmsChat? {
         if (!authorized() || key.kind != PageKind.Qms || !previous.canReply) return null
-        val reply = sendQmsMessage(http, key, text)
+        val reply = sendQmsMessage(http, key, text, ids)
         if (reply is FetchResult.Failed && reply.failure.reason in setOf(FailureReason.Challenge, FailureReason.Forbidden)) return null
         val next = (refresh(key) as? RefreshResult.Content)?.value as? Page.QmsChat ?: return null
         val prior = previous.messages.map(QmsMessage::id).toSet()
         val normalized = text.trim().replace(Regex("""\s+"""), " ")
-        return next.takeIf { chat -> chat.messages.any { it.outgoing && it.id.isNotBlank() && it.id !in prior && it.text == normalized } }
+        return next.takeIf { chat -> authorized() && chat.messages.any {
+            it.outgoing && it.id.isNotBlank() && it.id !in prior &&
+                (if (ids.isEmpty()) it.text == normalized else it.fileIds.containsAll(ids))
+        } }
     }
 
     suspend fun topicSignatures(key: PageKey, url: String, page: Page.Reader): Page.Reader {

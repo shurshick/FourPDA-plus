@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -68,8 +69,10 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
     val confirmPost = LocalReading.current.confirmPost
     var confirm by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var currentFiles by remember(model) { mutableStateOf(false) }
+    if (currentFiles) CurrentFilesDialog(model) { currentFiles = false }
     val keyboard = LocalSoftwareKeyboardController.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::selectFile)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), model::selectFiles)
     val goBack = {
         if (preview) preview = false
         else if (!state.busy) model.saveAndLeave(back)
@@ -83,7 +86,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
         PostMode.NewTopic -> "Новая тема"
     }
     val allowFiles = state.form?.fileField != null || state.restored && state.form == null
-    val changedForm = state.form != null && state.file != null && state.form?.fileField == null
+    val changedForm = state.rejectedFiles
     Column(Modifier.fillMaxSize().imePadding()) {
         ReaderBar(if (preview) "Предпросмотр" else if (expand != null) "Быстрый ответ" else heading, goBack,
             model.target.nick?.takeIf { it.isNotBlank() } ?: topicTitle ?: model.target.topic?.let { "Тема №$it" }) {
@@ -104,6 +107,9 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
                 Box {
                     TopicOverflow(false, menu, { menu = it }, enabled = state.editable && !state.busy,
                         description = "Меню редактора") {
+                        if (model.target.mode == PostMode.Edit && state.form != null) {
+                            MenuAction("Файлы сообщения", { menu = false }) { currentFiles = true }
+                        }
                         MenuAction("Сохранить черновик", { menu = false }) { model.saveAndLeave(back) }
                         state.signature?.let { checked ->
                             DropdownMenuItem(text = { Text("Подпись") }, onClick = model::toggleSignature,
@@ -118,6 +124,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
             }
         }
         if (state.loading || state.readingFile || state.sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.progress?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium) }
         state.message?.let { notice ->
             Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -132,7 +139,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
             val html = remember(text) { bbCodePreview(text) }
             Reader(Page.Reader(heading, html), PageKey(PageKind.Topic, forumHome.toString()),
                 {}, Modifier.weight(1f).fillMaxWidth(), {}, showTitle = false)
-            if (state.file != null || state.missingAttachment) AttachmentLine(state, null)
+            if (state.files.isNotEmpty()) AttachmentLine(state, null)
         } else if (state.editable) {
             if (model.target.mode == PostMode.NewTopic || state.form?.titleField != null) {
                 EditorInput(model.title, "Название темы", Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -150,11 +157,11 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
                 EditorInput(model.reason, "Причина правки", Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     enabled = !state.busy, singleLine = true)
             }
-            if (state.file != null || state.missingAttachment) {
+            if (state.files.isNotEmpty()) {
                 AttachmentLine(state, if (state.busy) null else model::removeFile)
             }
-            if (changedForm) {
-                Text("Эта форма 4PDA не принимает вложение", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            if (changedForm || state.invalidSize) {
+                Text(if (state.invalidSize) "Файл пуст или превышает ограничение 4PDA" else "Эта форма не принимает столько файлов", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
             }
             if (state.draft != DraftStatus.Clean) {
@@ -169,6 +176,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Отправить сообщение на 4PDA?") },
+        text = { if (state.files.isNotEmpty()) Text("Вложений: " + state.files.size) },
         confirmButton = { TextButton(onClick = { confirm = false; model.send() }) { Text("Отправить") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } },
     )
@@ -255,15 +263,25 @@ private fun EditorInput(
 }
 
 @Composable
-private fun AttachmentLine(state: EditorState, remove: (() -> Unit)?) {
-    val file = state.file
+private fun AttachmentLine(state: EditorState, remove: ((android.net.Uri) -> Unit)?) {
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 112.dp)) {
+        for ((uri, file) in state.files) item(key = uri.toString()) {
+            FileRow(file, remove?.let { { it(uri) } })
+        }
+    }
+}
+
+@Composable
+internal fun FileRow(file: io.github.shurshick.fourpdaplus.data.PostFile?, remove: (() -> Unit)?) {
     val context = LocalContext.current
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_attachment), null)
+            if (file != null && file.mime.startsWith("image/")) {
+                coil3.compose.AsyncImage(file.uri, null, Modifier.size(36.dp))
+            } else Icon(painterResource(R.drawable.ic_attachment), null)
             Column(Modifier.weight(1f)) {
                 Text(file?.name ?: "Файл недоступен. Выбери заново или убери его.",
                     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -271,9 +289,41 @@ private fun AttachmentLine(state: EditorState, remove: (() -> Unit)?) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             }
             if (remove != null) IconButton(onClick = remove,
-                modifier = Modifier.semantics { contentDescription = "Убрать файл" }) {
+                modifier = Modifier.semantics { contentDescription = "Убрать файл " + file?.name.orEmpty() }) {
                 Icon(painterResource(R.drawable.ic_close), null)
             }
         }
     }
+}
+
+@Composable
+private fun CurrentFilesDialog(model: EditorModel, close: () -> Unit) {
+    var loading by remember { mutableStateOf(true) }
+    var files by remember { mutableStateOf<List<io.github.shurshick.fourpdaplus.data.PublishedFile>?>(null) }
+    LaunchedEffect(model) {
+        files = model.currentFiles()
+        loading = false
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Файлы сообщения") },
+        text = {
+            when {
+                loading -> LinearProgressIndicator()
+                files == null -> Text("Не удалось загрузить список файлов")
+                files.isNullOrEmpty() -> Text("4PDA не вернул доступных вложений")
+                else -> androidx.compose.foundation.lazy.LazyColumn {
+                    for (file in files.orEmpty()) item(key = file.id) {
+                        Text(file.name, style = MaterialTheme.typography.titleSmall)
+                        Row {
+                            TextButton(onClick = { model.insertFile(file.bbCode(false)); close() }) { Text("Вставить") }
+                            TextButton(onClick = { model.insertFile(file.bbCode(true)); close() }) { Text("Под спойлер") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
+    )
 }

@@ -441,6 +441,12 @@ class ReaderLiveTest {
         }))
         requireNotNull(resolver.openOutputStream(file)).use { it.write("Local editor check".toByteArray()) }
 
+        val extraName = "extra-" + SystemClock.elapsedRealtime() + ".txt"
+        val extra = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, extraName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+        }))
+        requireNotNull(resolver.openOutputStream(extra)).use { it.write("Second file".toByteArray()) }
         try {
             open(key)
             await("Быстрый ответ")
@@ -465,19 +471,25 @@ class ReaderLiveTest {
             click("Редактор")
             attachDocument(fileName)
             await(fileName)
+            attachDocument(extraName)
+            await(extraName)
             click("Меню редактора")
             click("Сохранить черновик")
             await("Быстрый ответ")
             val saved = requireNotNull(app.drafts.get(account.id, draftKey))
             check(saved.body == expectedBody)
-            check(saved.attachmentUri != null)
+            check(saved.attachmentUri.draftPaths().size == 2)
             click("Меню темы")
             click("Ответить")
             await(fileName)
+            await(extraName)
             click("Предпросмотр")
             awaitMatching("restored preview") { it.text?.toString()?.contains("Bold") == true && it.className != "android.widget.EditText" }
             click("Редактор")
-            click("Убрать файл")
+            click("Убрать файл $fileName")
+            await(extraName)
+            click("Убрать файл $extraName")
+            withTimeout(5000) { while (app.drafts.get(account.id, draftKey)?.attachmentUri != null) delay(150) }
             click("Меню редактора")
             click("Сохранить черновик")
             await("Быстрый ответ")
@@ -496,6 +508,7 @@ class ReaderLiveTest {
             check(addressed.body.startsWith(expectedBody + "\n[b]"))
         } finally {
             app.drafts.remove(account.id, draftKey)
+            resolver.delete(extra, null, null)
             resolver.delete(file, null, null)
         }
     }
@@ -519,8 +532,8 @@ class ReaderLiveTest {
         error("No open forum topic with an attachment form and an unused local draft")
     }
 
-    private fun attachDocument(fileName: String) {
-        click("Прикрепить файл")
+    private fun attachDocument(fileName: String, button: String = "Прикрепить файл") {
+        click(button)
         val file = findMatching(8) { it.matches(fileName) }
         if (file == null) {
             clickMatching("document locations") {
@@ -562,8 +575,23 @@ class ReaderLiveTest {
             await("Выберите сообщение")
             click("Отмена")
         }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val resolver = app.contentResolver
+            val name = "qms-local-" + SystemClock.elapsedRealtime() + ".txt"
+            val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            }))
+            try {
+                requireNotNull(resolver.openOutputStream(uri)).use { it.write("Local only".toByteArray()) }
+                attachDocument(name, "Прикрепить файлы")
+                await(name)
+                awaitMatching("media without text") { it.matches("Отправить") && it.isEnabled }
+                click("Убрать файл $name")
+            } finally { resolver.delete(uri, null, null) }
+        }
         val field = awaitMatching("QMS editor", ::isEditor)
-        check(!await("Отправить").isEnabled)
+        awaitMatching("empty after removing media") { it.matches("Отправить") && !it.isEnabled }
         check(field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         awaitMatching("focused QMS editor") { isEditor(it) && it.isFocused }
         setEditorText("Local draft")
@@ -713,6 +741,69 @@ class ReaderLiveTest {
         } finally {
             app.preferences.edit { if (original == null) it.remove(key) else it[key] = original }
         }
+    }
+
+    @Test fun preparesNewThreadMediaWithoutSending(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("newMedia") == "true")
+        assumeTrue(android.os.Build.VERSION.SDK_INT >= 29)
+        app.auth.restore()
+        requireNotNull(app.auth.account.value)
+        val resolver = app.contentResolver
+        val name = "image-" + SystemClock.elapsedRealtime() + ".png"
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+        }))
+        try {
+            val image = Bitmap.createBitmap(32,32, Bitmap.Config.ARGB_8888)
+            image.eraseColor(android.graphics.Color.CYAN)
+            requireNotNull(resolver.openOutputStream(uri)).use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            image.recycle()
+            open(qmsPage("2388524"))
+            click("Новый диалог")
+            attachDocument(name, "Прикрепить файлы")
+            await(name)
+            await("Отправить с файлами")
+            click("Убрать файл $name")
+            await("Отправить")
+            click("Отмена")
+            await("Новый диалог")
+        } finally { resolver.delete(uri, null, null) }
+    }
+
+    @Test fun readsUploadControls(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("uploadControls") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        val page = (http.get(Site.HOME + "forum/index.php?showtopic=1116225") as FetchResult.Ok).page
+        val topic = FourPdaParser(account.id).parse(PageKey(PageKind.Topic, page.url), page) as Page.Reader
+        val forum = requireNotNull(Site.link(page.url, requireNotNull(topic.forum).url)?.queryParameter("showforum"))
+        val source = (http.get(Site.HOME + "forum/index.php?act=post&f=$forum&do=reply_post&t=1116225") as FetchResult.Ok).page
+        val form = requireNotNull(parsePostForm(source))
+        val doc = Jsoup.parse(source.html)
+        check(form.fileField == "FILE_UPLOAD[]")
+        check(doc.selectFirst("input[name=forum-attach-files]") != null)
+        val index = (http.get(qmsPage("2388524").url) as FetchResult.Ok).page
+        val create = Jsoup.parse(index.html).select("form:has(input[value=create-thread]) [name]")
+        check(create.any { it.attr("name") == "attaches" })
+        val dialogs = (app.forumPages(account).refresh(qmsPage("2388524")) as RefreshResult.Content).value as Page.Listing
+        val key = dialogs.entries.single { it.title == "Проверка FourPDA+" }.key
+        val chat = (qmsChatPage(http, requireNotNull(Site.link(key.url,key.url))) as FetchResult.Ok).page
+        val fields = Jsoup.parse(chat.html).select("form:has(textarea[name=message]) [name]").eachAttr("name")
+        check("message" in fields && "attaches" in fields)
+        val keyTopic = PageKey(PageKind.Topic, page.url)
+        val allowed = app.forumPages(account).moderation("1116225", moderationUrl("1116225",500,0)) != null
+        open(keyTopic)
+        await("Меню темы")
+        click("Меню темы")
+        click("Участники  ›")
+        click("Куратор темы")
+        if (allowed) await("Инверсия") else awaitMatching("no moderation form") {
+            it.text?.toString()?.contains("не вернул форму куратора") == true
+        }
+        click("Закрыть")
+        await("Меню темы")
     }
 
     @Test fun readsRepForm(): Unit = runBlocking {

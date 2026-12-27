@@ -42,6 +42,8 @@ internal data class PageState(
     val voting: Boolean = false,
     val voteResult: VoteResult? = null,
     val qmsSending: Boolean = false,
+    val media: List<io.github.shurshick.fourpdaplus.data.PostFile> = emptyList(),
+    val mediaStatus: String? = null,
     val qmsSent: Int = 0,
     val qmsError: String? = null,
     val removalResult: String? = null,
@@ -69,6 +71,7 @@ internal class PageViewModel(
     private val key: PageKey,
     private val repository: PageRepository,
     val qmsDraft: TextFieldState = TextFieldState(),
+    private val app: io.github.shurshick.fourpdaplus.FourPdaApp? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PageState())
     val state = mutableState.asStateFlow()
@@ -179,6 +182,19 @@ internal class PageViewModel(
 
     fun voteShown() { mutableState.update { it.copy(voteResult = null) } }
 
+    private fun ownsTopic(topic: String) = key.kind == PageKind.Topic &&
+        io.github.shurshick.fourpdaplus.data.topicId(key.url) == topic
+
+    suspend fun moderation(topic: String, url: okhttp3.HttpUrl) =
+        if (ownsTopic(topic)) repository.moderation(topic, url) else null
+
+    suspend fun moderate(form: io.github.shurshick.fourpdaplus.data.ModerationForm, ids: Set<String>, destination: String?): Boolean {
+        if (!ownsTopic(form.topic)) return false
+        val accepted = repository.moderate(form, ids, destination)
+        refresh()
+        return accepted
+    }
+
     fun clearQmsError() {
         if (mutableState.value.qmsError != null) mutableState.update { it.copy(qmsError = null) }
     }
@@ -187,9 +203,8 @@ internal class PageViewModel(
         val current = mutableState.value
         val recipient = (current.value as? Page.Listing)?.qmsRecipient ?: return
         if (current.loading || current.qmsSending || title.isBlank() || text.isBlank()) return
-        mutableState.value = current.copy(qmsSending = true, qmsError = null)
-        viewModelScope.launch {
-            val result = repository.beginQms(key, recipient, title.trim(), text.trim())
+        withUploads(current) { ids ->
+            val result = repository.beginQms(key, recipient, title.trim(), text.trim(), ids)
             mutableState.update {
                 it.copy(qmsSending = false, newQmsPage = result, qmsError =
                     if (result == null) "4PDA не подтвердил создание диалога. Обнови список перед повтором." else null)
@@ -197,7 +212,10 @@ internal class PageViewModel(
         }
     }
 
-    fun qmsDialogHandled() { mutableState.update { it.copy(newQmsPage = null, qmsError = null) } }
+    fun qmsDialogHandled() {
+        uploaded.clear()
+        mutableState.update { it.copy(newQmsPage = null, qmsError = null, media = emptyList()) }
+    }
 
     fun removeQms(item: io.github.shurshick.fourpdaplus.data.QmsRemoval) {
         val current = state.value
@@ -217,20 +235,76 @@ internal class PageViewModel(
 
     fun removalShown() { mutableState.update { it.copy(removalResult = null) } }
 
+    private val uploaded = mutableMapOf<Uri, String>()
+    private var uploading: Job? = null
+
+    fun selectMedia(uris: List<Uri>) {
+        val store = app?.drafts ?: return
+        if (state.value.qmsSending || uris.isEmpty()) return
+        mutableState.update { it.copy(qmsSending = true, qmsError = null) }
+        viewModelScope.launch {
+            val files = uris.distinct().mapNotNull { store.openAttachment(it) }
+            mutableState.update { old ->
+                if (files.size != uris.distinct().size || files.any { it.size == 0L }) {
+                    old.copy(qmsSending = false, qmsError = "Файл пуст или недоступен. Список не изменён.")
+                } else old.copy(qmsSending = false, media = (old.media + files).distinctBy { it.uri })
+            }
+        }
+    }
+
+    fun removeMedia(uri: Uri) {
+        if (state.value.qmsSending) return
+        uploaded.remove(uri)
+        mutableState.update { old -> old.copy(media = old.media.filterNot { it.uri == uri }, qmsError = null) }
+    }
+
+    fun cancelMedia() {
+        if (state.value.mediaStatus != null) uploading?.cancel()
+    }
+
+    private fun withUploads(current: PageState, submit: suspend (List<String>) -> Unit) {
+        mutableState.value = current.copy(qmsSending = true, qmsError = null)
+        uploading = viewModelScope.launch {
+            val ids = mutableListOf<String>()
+            try {
+                for ((index, file) in current.media.withIndex()) {
+                    val label = "Файл " + (index + 1) + " из " + current.media.size
+                    mutableState.update { it.copy(mediaStatus = label) }
+                    val id = uploaded[file.uri] ?: repository.uploadMedia(key, file, requireNotNull(app).contentResolver) { percent ->
+                        mutableState.update { if (it.mediaStatus == null) it else it.copy(mediaStatus = "$label · $percent%") }
+                    }
+                    if (id == null) {
+                        mutableState.update { it.copy(qmsSending = false, mediaStatus = null,
+                            qmsError = "4PDA не принял файл «" + file.name + "». Сообщение не отправлено.") }
+                        return@launch
+                    }
+                    uploaded[file.uri] = id
+                    ids.add(id)
+                }
+                ensureActive()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                mutableState.update { it.copy(mediaStatus = null, qmsSending = false, qmsError = "Загрузка отменена") }
+                throw e
+            }
+            mutableState.update { it.copy(mediaStatus = null) }
+            uploaded.clear()
+            submit(ids)
+        }
+    }
+
     fun sendQms() {
         val current = mutableState.value
         val chat = current.value as? Page.QmsChat ?: return
         val text = qmsDraft.text.toString().trim()
-        if (current.loading || current.qmsSending || text.isEmpty()) return
+        if (current.loading || current.qmsSending || (text.isEmpty() && current.media.isEmpty())) return
         polling?.cancel()
-        mutableState.value = current.copy(qmsSending = true, qmsError = null)
-        viewModelScope.launch {
-            val result = repository.sendQms(key, chat, text)
+        withUploads(current) { ids ->
+            val result = repository.sendQms(key, chat, text, ids)
             if (result != null && qmsDraft.text.toString().trim() == text) qmsDraft.clearText()
             mutableState.update {
                 if (result == null) it.copy(qmsSending = false,
                     qmsError = "4PDA не подтвердил отправку. Обнови диалог перед повтором.")
-                else it.copy(value = result, qmsSending = false, qmsSent = it.qmsSent + 1, failure = null)
+                else it.copy(value = result, media = emptyList(), qmsSending = false, qmsSent = it.qmsSent + 1, failure = null)
             }
         }
     }

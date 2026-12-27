@@ -1,5 +1,7 @@
 package io.github.shurshick.fourpdaplus.data
 
+import android.content.ContentResolver
+import okhttp3.MultipartBody
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -25,29 +27,49 @@ internal fun qmsDestination(url: HttpUrl): PageKey? {
     return qmsPage(member, thread)
 }
 
-data class QmsMessage(val id: String, val text: String, val outgoing: Boolean)
+data class QmsMessage(val id: String, val text: String, val outgoing: Boolean, val fileIds: Set<String> = emptySet())
 
 internal suspend fun qmsChatPage(http: SiteHttp, url: HttpUrl): FetchResult =
     http.submit(url.toString(), FormBody.Builder().add("xhr", "body").build(), qmsPage(url.queryParameter("mid")).url)
 
-internal suspend fun sendQmsMessage(http: SiteHttp, key: PageKey, text: String): FetchResult {
+internal fun qmsUploadBody(file: PostFile, resolver: ContentResolver, check: Boolean, progress: (Int) -> Unit): MultipartBody {
+    val name = safeFilename(file.name)
+    return MultipartBody.Builder().setType(MultipartBody.FORM)
+        .addFormDataPart("FILE_UPLOAD", name, file.streamBody(resolver, progress))
+        .addFormDataPart("name", name).addFormDataPart("code", if (check) "check" else "upload")
+        .addFormDataPart("relType", "MSG").addFormDataPart("index", "1").build()
+}
+
+internal fun qmsUploadResult(raw: String): String? {
+    val parts = raw.trim().trim('\u0003').split('\u0002')
+    val id = parts.first()
+    return id.takeIf { it == "0" || (it.matches(Regex("[1-9][0-9]{0,18}")) &&
+        parts.size >= 3 && parts[1].isNotBlank()) }
+}
+
+internal fun FormBody.Builder.withMedia(ids: List<String>): FormBody.Builder = apply {
+    require(ids.all { it.matches(Regex("[1-9][0-9]{0,18}")) })
+    if (ids.isNotEmpty()) add("attaches", ids.distinct().joinToString(","))
+}
+
+internal suspend fun sendQmsMessage(http: SiteHttp, key: PageKey, text: String, ids: List<String> = emptyList()): FetchResult {
     val url = Site.link(key.url, key.url)?.takeIf { Site.destination(it)?.kind == PageKind.Qms }
         ?: return FetchResult.Failed(LoadFailure(FailureReason.Unexpected, 0))
     val member = url.queryParameter("mid") ?: return FetchResult.Failed(LoadFailure(FailureReason.Unexpected, 0))
     val thread = url.queryParameter("t") ?: return FetchResult.Failed(LoadFailure(FailureReason.Unexpected, 0))
     val target = forumHome.newBuilder().addQueryParameter("act", "qms-xhr").build()
     val body = FormBody.Builder().add("action", "send-message").add("mid", member)
-        .add("t", thread).add("message", text).build()
+        .add("t", thread).add("message", text).withMedia(ids).build()
     return http.submit(target.toString(), body, key.url)
 }
 
-internal suspend fun createQmsThread(http: SiteHttp, key: PageKey, recipient: String, title: String, text: String): PageKey? {
+internal suspend fun createQmsThread(http: SiteHttp, key: PageKey, recipient: String, title: String, text: String, ids: List<String> = emptyList()): PageKey? {
     val url = Site.link(key.url, key.url)?.takeIf { Site.destination(it)?.kind == PageKind.Qms } ?: return null
     val member = url.queryParameter("mid") ?: return null
     if (url.queryParameter("t") != null) return null
     val target = url.newBuilder().setQueryParameter("xhr", "body").setQueryParameter("do", "1").build()
     val body = FormBody.Builder().add("action", "create-thread").add("username", recipient)
-        .add("title", title).add("message", text).build()
+        .add("title", title).add("message", text).withMedia(ids).build()
     val response = http.submit(target.toString(), body, key.url) as? FetchResult.Ok ?: return null
     val doc = Jsoup.parse(response.page.html, response.page.url)
     if (doc.selectFirst(".form-error, .msgbox.error, form#auth") != null) return null
@@ -112,7 +134,11 @@ private fun parseQmsChat(doc: Document): Page.QmsChat? {
         val content = row.selectFirst(".msg-content") ?: continue
         val id = row.selectFirst("input[name^=message-id]:not([disabled])")?.attr("name")?.substringAfter('[')?.substringBefore(']')
         val outgoing = row.hasClass("our-message")
-        messages.add(QmsMessage(id.orEmpty(), content.text(), outgoing))
+        val ids = content.select("a[href], img[src]").mapNotNull { item ->
+            val link = item.attr(if (item.tagName() == "img") "src" else "href")
+            attachmentLink(doc.location(), link, "")?.url?.pathSegments?.getOrNull(3)
+        }.toSet()
+        messages.add(QmsMessage(id.orEmpty(), content.text(), outgoing, ids))
         val section = output.appendElement("section").attr("id", "entry${messages.size}").addClass("qms-message")
         if (outgoing) section.addClass("qms-sent")
         val header = section.appendElement("header")

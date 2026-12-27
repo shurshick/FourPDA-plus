@@ -611,8 +611,8 @@ private fun RemotePage(
         viewModelFactory {
             initializer {
                 if (drafts != null && key.kind == PageKind.Qms && qmsThreadUrl(key.url)) {
-                    PageViewModel(key, repository, drafts.field(key))
-                } else PageViewModel(key, repository)
+                    PageViewModel(key, repository, drafts.field(key), app)
+                } else PageViewModel(key, repository, app = app)
             }
         }
     }

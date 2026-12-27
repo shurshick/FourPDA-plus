@@ -175,6 +175,19 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
         }
     }
 
+    suspend fun uploadQms(body: RequestBody, referer: String): FetchResult {
+        val url = forumHome.newBuilder().addQueryParameter("act", "attach").build()
+        val request = Request.Builder().url(url).header("Origin", Site.HOME.removeSuffix("/"))
+            .header("Referer", referer).post(body).build()
+        val sender = client.newBuilder().followRedirects(false).retryOnConnectionFailure(false)
+            .callTimeout(5, TimeUnit.MINUTES).build()
+        return exchange(request, sender, { FetchResult.Failed(it) }, allowPlain = true) { response, elapsed ->
+            if (response.code != 200 || response.body.source().request(65537))
+                FetchResult.Failed(LoadFailure(FailureReason.Unexpected, elapsed()))
+            else FetchResult.Ok(HtmlPage(url.toString(), response.body.string(), elapsed()))
+        }
+    }
+
     suspend fun submit(url: String, body: RequestBody, referer: String): FetchResult {
         val target = url.toHttpUrl()
         if (!Site.allowed(target) || target.encodedPath != forumHome.encodedPath) {

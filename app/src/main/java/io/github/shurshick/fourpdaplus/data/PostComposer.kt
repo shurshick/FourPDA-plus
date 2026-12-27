@@ -57,6 +57,22 @@ internal data class PostForm(
 
 internal data class PostFile(val uri: Uri, val name: String, val mime: String, val size: Long?)
 
+internal data class PublishedFile(val id: String, val name: String) {
+    fun bbCode(spoiler: Boolean): String {
+        val tag = "[attachment=$id:$name]"
+        return if (spoiler) "[spoiler]$tag[/spoiler]" else tag
+    }
+}
+
+internal fun publishedFiles(html: String): List<PublishedFile> {
+    val items = Regex("""add_current_item\(\s*'([1-9][0-9]{0,17})',\s*'([^'\r\n]{1,512})',\s*'[^']*',\s*'[^']*'\s*\)""",
+        RegexOption.IGNORE_CASE)
+    return items.findAll(html).mapNotNull { match ->
+        val name = org.jsoup.parser.Parser.unescapeEntities(match.groupValues[2], false)
+        if (name.any { it in "[]\r\n" } || name.isBlank()) null else PublishedFile(match.groupValues[1], name)
+    }.distinctBy { it.id }.toList()
+}
+
 internal class PostComposer(private val http: SiteHttp) {
     suspend fun load(target: ComposerTarget, fillQuote: Boolean = true): PostForm {
         val url = if (target.mode == PostMode.Edit) findEditForm(target) else forumHome.newBuilder()
@@ -102,6 +118,19 @@ internal class PostComposer(private val http: SiteHttp) {
                         (it.queryParameter("do") == "edit_post" || it.queryParameter("CODE") == "08")
                 }
             } ?: throw FavoritesFailure(LoadFailure(FailureReason.Forbidden, html.millis))
+        }
+    }
+
+    suspend fun currentFiles(target: ComposerTarget): List<PublishedFile>? {
+        val id = target.post?.takeIf { target.mode == PostMode.Edit && it.toLongOrNull()?.let { n -> n > 0 } == true }
+            ?: return null
+        val url = forumHome.newBuilder().addQueryParameter("act", "attach")
+            .addQueryParameter("code", "attach_upload_show").addQueryParameter("attach_rel_id", id).build()
+        val result = http.get(url.toString()) as? FetchResult.Ok ?: return null
+        return withContext(Dispatchers.Default) {
+            val doc = Jsoup.parse(result.page.html)
+            if (doc.selectFirst(".errorwrap, form#auth, .msgbox.error") != null) null
+            else publishedFiles(result.page.html)
         }
     }
 
@@ -166,6 +195,40 @@ internal fun parsePostForm(html: HtmlPage): PostForm? {
         sig?.hasAttr("checked"), emo?.hasAttr("checked"), file)
 }
 
+internal fun PostFile.streamBody(resolver: ContentResolver, progress: (Int) -> Unit = {}): RequestBody {
+    val file = this
+    return object : RequestBody() {
+        override fun contentType(): MediaType? = file.mime.toMediaTypeOrNull()
+        override fun contentLength(): Long = file.size ?: -1L
+        override fun isOneShot(): Boolean = true
+        override fun writeTo(sink: BufferedSink) {
+            val stream = try {
+                resolver.openInputStream(file.uri)
+            } catch (error: SecurityException) {
+                throw IOException("Source unavailable", error)
+            } ?: throw IOException("Source unavailable")
+            stream.source().use { source ->
+                val buffer = okio.Buffer()
+                var sent = 0L
+                var last = -1
+                val total = file.size
+                while (true) {
+                    val count = source.read(buffer, 64L * 1024)
+                    if (count < 0) break
+                    sent += count
+                    sink.write(buffer, count)
+                    if (total != null && total > 0) {
+                        val percent = (100.0 * sent / total).toInt().coerceIn(0, 100)
+                        if (last != percent) progress(percent)
+                        last = percent
+                    }
+                }
+                if (sent == 0L || (total != null && total >= 0 && sent != total)) throw IOException("File size changed")
+            }
+        }
+    }
+}
+
 internal fun postBody(
     form: PostForm,
     text: String,
@@ -174,7 +237,8 @@ internal fun postBody(
     signature: Boolean,
     emoticons: Boolean,
     resolver: ContentResolver,
-    file: PostFile?,
+    files: List<PostFile>,
+    progress: (Int, Int) -> Unit = { _, _ -> },
 ): RequestBody {
     val editable = setOfNotNull(form.textField, form.titleField, form.reasonField, "enablesig", "enableemo")
     val values = form.hidden.filterNot { it.first in editable }.toMutableList()
@@ -183,24 +247,14 @@ internal fun postBody(
     form.reasonField?.let { values += it to reason }
     if (signature) values += "enablesig" to "yes"
     if (emoticons) values += "enableemo" to "yes"
-    require(file == null || form.fileField != null)
-    if (file != null && form.fileField != null) {
+    require(files.isEmpty() || form.fileField != null)
+    require(files.size <= 1 || form.fileField?.endsWith("[]") == true)
+    if (files.isNotEmpty() && form.fileField != null) {
         return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             values.forEach { (name, value) -> addFormDataPart(name, value) }
-            val part = object : RequestBody() {
-                override fun contentType(): MediaType? = file.mime.toMediaTypeOrNull()
-                override fun contentLength(): Long = file.size ?: -1L
-                override fun isOneShot(): Boolean = true
-                override fun writeTo(sink: BufferedSink) {
-                    val stream = try {
-                        resolver.openInputStream(file.uri)
-                    } catch (error: SecurityException) {
-                        throw IOException("Source unavailable", error)
-                    } ?: throw IOException("Source unavailable")
-                    stream.source().use { sink.writeAll(it) }
-                }
+            files.forEachIndexed { index, file ->
+                addFormDataPart(form.fileField, safeFilename(file.name), file.streamBody(resolver) { progress(index, it) })
             }
-            addFormDataPart(form.fileField, safeFilename(file.name), part)
         }.build()
     }
     return FormBody.Builder(Charset.forName("windows-1251")).apply {

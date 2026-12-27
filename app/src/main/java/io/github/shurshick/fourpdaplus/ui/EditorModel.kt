@@ -22,6 +22,8 @@ import io.github.shurshick.fourpdaplus.data.PostFile
 import io.github.shurshick.fourpdaplus.data.PostForm
 import io.github.shurshick.fourpdaplus.data.PostMode
 import io.github.shurshick.fourpdaplus.data.postBody
+import io.github.shurshick.fourpdaplus.data.draftPaths
+import io.github.shurshick.fourpdaplus.data.draftValue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -41,11 +43,12 @@ internal data class EditorState(
     val restored: Boolean = false,
     val signature: Boolean? = null,
     val emoticons: Boolean? = null,
-    val file: PostFile? = null,
+    val files: Map<Uri, PostFile?> = emptyMap(),
     val attachmentUri: String? = null,
     val loading: Boolean = true,
     val readingFile: Boolean = false,
     val sending: Boolean = false,
+    val progress: String? = null,
     val leaving: Boolean = false,
     val draft: DraftStatus = DraftStatus.Clean,
     val message: String? = null,
@@ -53,7 +56,13 @@ internal data class EditorState(
 ) {
     val editable get() = restored || form != null
     val busy get() = readingFile || sending || leaving
-    val missingAttachment get() = attachmentUri != null && file == null
+    val missingAttachment get() = files.values.any { it == null }
+    val invalidSize get(): Boolean {
+        val max = form?.hidden?.firstOrNull { it.first == "MAX_FILE_SIZE" }?.second?.toLongOrNull()?.takeIf { it > 0 }
+        return files.values.any { file -> file?.size?.let { it == 0L || (max != null && it > max) } == true }
+    }
+    val rejectedFiles get() = files.isNotEmpty() && form != null &&
+        (form.fileField == null || files.size > 1 && !form.fileField.endsWith("[]"))
 }
 
 internal class EditorModel(
@@ -124,7 +133,7 @@ internal class EditorModel(
 
     private suspend fun restoreDraft(): Boolean = try {
         drafts.get(account.id, target.draftKey)?.let { draft ->
-            val file = draft.attachmentUri?.let { drafts.openAttachment(it.toUri()) }
+            val files = draft.attachmentUri.draftPaths().map { it.toUri() }.associateWith { drafts.openAttachment(it) }
             lastSaved = draft
             draftStored = true
             body.setTextAndPlaceCursorAtEnd(target.nick?.let { addressedReply(draft.body, it) } ?: draft.body)
@@ -132,7 +141,7 @@ internal class EditorModel(
             reason.setTextAndPlaceCursorAtEnd(draft.reason)
             mutable.update {
                 it.copy(restored = true, signature = draft.signature, emoticons = draft.emoticons,
-                    attachmentUri = draft.attachmentUri, file = file, draft = DraftStatus.Saved)
+                    attachmentUri = draft.attachmentUri, files = files, draft = DraftStatus.Saved)
             }
         }
         draftRead = true
@@ -145,7 +154,7 @@ internal class EditorModel(
     fun canSend(s: EditorState): Boolean {
         val form = s.form ?: return false
         return !s.loading && !s.busy && !s.missingAttachment && body.text.isNotBlank() &&
-            (form.titleField == null || title.text.isNotBlank()) && (s.file == null || form.fileField != null)
+            (form.titleField == null || title.text.isNotBlank()) && !s.rejectedFiles && !s.invalidSize
     }
 
     fun toggleSignature() {
@@ -158,23 +167,23 @@ internal class EditorModel(
         scheduleSave()
     }
 
-    fun selectFile(uri: Uri?) {
-        if (uri == null || state.value.busy) return
+    fun selectFiles(uris: List<Uri>) {
+        if (uris.isEmpty() || state.value.busy) return
         mutable.update { it.copy(readingFile = true, message = null) }
         viewModelScope.launch {
             try {
-                val file = drafts.openAttachment(uri)
-                if (file == null) {
+                val files = uris.distinct().associateWith { drafts.openAttachment(it) }
+                if (files.values.any { it == null }) {
                     mutable.update { it.copy(message = "Не удалось открыть выбранный файл") }
                     return@launch
                 }
                 writes.withLock {
                     val draft = snapshot()
-                    val retained = drafts.attach(draft, uri)
-                    val path = uri.toString().takeIf { retained }
+                    val path = drafts.attach(draft, files.keys.toList())
+                    val retained = files.keys.all { it.toString() in path.draftPaths() }
                     lastSaved = draft.copy(attachmentUri = path)
                     draftStored = true
-                    mutable.update { it.copy(file = file, attachmentUri = path, draft = DraftStatus.Saved,
+                    mutable.update { it.copy(files = it.files + files, attachmentUri = path, draft = DraftStatus.Saved,
                         message = if (retained) null else "Файл доступен до закрытия редактора") }
                 }
             } catch (_: SQLiteException) {
@@ -186,10 +195,22 @@ internal class EditorModel(
         }
     }
 
-    fun removeFile() {
+    fun removeFile(uri: Uri) {
         if (state.value.busy) return
-        mutable.update { it.copy(file = null, attachmentUri = null, message = null) }
+        mutable.update { it.copy(files = it.files - uri, attachmentUri = (it.attachmentUri.draftPaths() - uri.toString()).draftValue(), message = null) }
         scheduleSave()
+    }
+
+    suspend fun currentFiles() = if (state.value.form == null || account.cookies.memberId() != account.id) null
+        else api.currentFiles(target)
+
+    fun insertFile(tag: String) {
+        if (state.value.busy) return
+        body.edit {
+            val start = selection.min
+            replace(start, selection.max, tag)
+            selection = TextRange(start + tag.length)
+        }
     }
 
     fun format(tag: String) {
@@ -235,7 +256,11 @@ internal class EditorModel(
                 if (!writes.withLock { saveCurrent() }) return@launch
                 val draft = snapshot()
                 val request = postBody(form, draft.body, draft.title, draft.reason,
-                    old.signature == true, old.emoticons == true, resolver, old.file)
+                    old.signature == true, old.emoticons == true, resolver, old.files.values.filterNotNull()) { index, percent ->
+                    mutable.update {
+                        if (!it.sending) it else it.copy(progress = "Файл " + (index + 1) + " из " + old.files.size + " · $percent%")
+                    }
+                }
                 val destination = api.submit(target, form, request)
                 try { writes.withLock { drafts.remove(account.id, target.draftKey) } } catch (_: SQLiteException) { }
                 mutable.update { it.copy(posted = destination) }
@@ -246,7 +271,7 @@ internal class EditorModel(
             } catch (_: IllegalArgumentException) {
                 mutable.update { it.copy(message = "Форма 4PDA не принимает часть данных черновика.") }
             } finally {
-                mutable.update { it.copy(sending = false) }
+                mutable.update { it.copy(sending = false, progress = null) }
             }
         }
     }
