@@ -339,9 +339,9 @@ class ReaderLiveTest {
         val previous = app.preferences.themeChoice().first()
         try {
             for ((choice, header) in listOf(
-                ThemeChoice.Light to 0xFFE8EFF8.toInt(),
-                ThemeChoice.Dark to 0xFF222D3C.toInt(),
-                ThemeChoice.Amoled to 0xFF131B28.toInt(),
+                ThemeChoice.Light to 0xFFE6F0F1.toInt(),
+                ThemeChoice.Dark to 0xFF1D3039.toInt(),
+                ThemeChoice.Amoled to 0xFF14242B.toInt(),
             )) {
                 app.preferences.writeTheme(choice)
                 open(topic)

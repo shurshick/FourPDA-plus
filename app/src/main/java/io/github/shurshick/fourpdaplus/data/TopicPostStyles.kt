@@ -2,7 +2,7 @@ package io.github.shurshick.fourpdaplus.data
 
 internal const val TOPIC_POST_STYLES = """
 .forum-post {
-  background: var(--post-surface); border: 1px solid var(--post-line); border-radius: 10px;
+  background: var(--post-surface); border-radius: 14px;
   margin: 0 0 8px; overflow: hidden;
 }
 .post-header {
@@ -28,7 +28,7 @@ a.post-avatar {
 .post-avatar + .post-author-details { padding-left: 0 }
 .post-author-details > a, .post-author-details > b {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: .96rem; font-weight: 700; color: inherit; text-decoration: none;
+  font-size: 1.04rem; font-weight: 700; color: inherit; text-decoration: none;
 }
 .post-author-details > a:hover { text-decoration: underline }
 .post-rank { display: block; font-size: .75rem; color: var(--post-muted); margin: 2px 0 1px }
@@ -40,7 +40,7 @@ a.post-avatar:focus-visible, .post-author-details > a:focus-visible { outline-of
 .post-byline small { font-size: inherit }
 a.post-reputation {
   padding: 0 4px; border-radius: 4px; background: var(--post-surface); white-space: nowrap;
-  font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: .14em;
+  font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none;
 }
 a.post-menu {
   display: grid; place-items: center; align-self: start; width: 44px; min-height: 48px;
@@ -48,7 +48,7 @@ a.post-menu {
   text-decoration: none;
 }
 a.post-menu:focus-visible { outline-offset: -3px }
-.post-text { padding: 10px 12px 8px; line-height: 1.57 }
+.post-text { padding: 12px 14px 10px; line-height: 1.53 }
 .post-text > :first-child { margin-top: 0 }
 .post-text > :last-child { margin-bottom: 0 }
 .post-text p, .post-text ul, .post-text ol { margin-block: .5em }
@@ -65,13 +65,13 @@ a.post-menu:focus-visible { outline-offset: -3px }
 }
 .post-text blockquote {
   border: 0; border-inline-start: 3px solid var(--post-quote); font-size: .94em;
-  background: color-mix(in srgb, var(--post-quote) 13%, var(--post-surface));
+  background: color-mix(in srgb, var(--post-quote) 9%, var(--post-surface));
 }
 .post-text blockquote > header {
-  margin-bottom: .35em; font-size: .88em; font-weight: 700; color: var(--post-muted);
+  margin-bottom: .35em; font-size: .88em; font-weight: 700; color: var(--post-quote);
 }
 .post-text blockquote > header a { font-weight: inherit }
-.post-text details { border: 1px solid var(--post-line) }
+.post-text details { border: 0; border-radius: 9px; padding: .65em .8em }
 .post-text summary { font-weight: 650 }
 .post-text pre { overflow-x: auto; white-space: pre-wrap }
 .post-actions { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0 3px; border-top: 1px solid var(--post-line) }
@@ -79,6 +79,9 @@ a.post-menu:focus-visible { outline-offset: -3px }
   display: inline-flex; align-items: center; justify-content: center; flex: 1 0 auto; min-height: 48px; padding: 0 5px;
   font-size: .82rem; font-weight: 650; text-decoration: none; border-radius: 6px;
 }
+.post-actions a[href*="fp_down="] { color: var(--post-down, inherit) }
+.post-actions a[href*="fp_nick="] { color: var(--post-muted) }
+.post-actions a:last-child { font-weight: 750 }
 .post-actions a:active { background: var(--post-header) }
 .post-actions a:focus-visible { outline-offset: -3px }
 .post-signature {

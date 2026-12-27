@@ -55,11 +55,11 @@ internal fun ReaderBar(
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(
                         title, Modifier.semantics { heading() },
-                        maxLines = if (subtitle == null) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     if (subtitle != null) Text(
-                        subtitle, style = MaterialTheme.typography.labelSmall,
+                        subtitle, style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -62,10 +62,10 @@ internal fun AppDock(selected: Section, select: (Section) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(Modifier.size(width = 42.dp, height = 26.dp).background(
+                    Box(Modifier.size(width = 48.dp, height = 29.dp).background(
                         if (active) colors.primaryContainer else colors.surface, MaterialTheme.shapes.large,
                     ), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(section.icon), if (small && !active) section.title else null, Modifier.size(20.dp), tint = ink)
+                        Icon(painterResource(section.icon), if (small && !active) section.title else null, Modifier.size(22.dp), tint = ink)
                     }
                     if (!small || active) Text(section.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = ink)

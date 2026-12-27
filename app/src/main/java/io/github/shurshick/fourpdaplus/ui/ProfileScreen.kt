@@ -83,7 +83,7 @@ internal fun ProfileScreen(
                         ProfileMetric("Сообщения", posts?.value, onPosts)
                     }
                 }
-                TextButton(onClick = onQms) {
+                androidx.compose.material3.FilledTonalButton(onClick = onQms) {
                     Icon(painterResource(R.drawable.ic_chat), null, Modifier.padding(end = 6.dp).size(18.dp))
                     Text("Написать в QMS")
                 }

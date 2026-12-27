@@ -338,7 +338,7 @@ internal fun PageScreen(
                     DeviceList(content, navigate)
                 } else LazyColumn(Modifier.fillMaxSize()) {
                     if (home != null) item(key = "home") { home() }
-                    if (key.kind == PageKind.Feed) item { NewsShortcuts(navigate) }
+                    if (key.kind == PageKind.Feed) item { NewsShortcuts(home != null, navigate) }
                     if (key.kind != PageKind.Mentions) item {
                         val headingInToolbar = key.kind == PageKind.Mentions ||
                             key.kind == PageKind.Qms && url?.queryParameter("mid") == null
@@ -657,8 +657,8 @@ internal fun Title(text: String) {
 @Composable
 internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val background = if (item.unread) colors.primary.copy(alpha = 0.085f) else colors.background
-    val foreground = if (item.unread) colors.onBackground else colors.onSurface
+    val background = if (item.unread) colors.primaryContainer else colors.surface
+    val foreground = if (item.unread) colors.onPrimaryContainer else colors.onSurface
     Box(
         Modifier.fillMaxWidth().background(background),
     ) {
@@ -669,32 +669,43 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         val news = item.key.kind == PageKind.Article
         val compact = (news && LocalReading.current.compactNews) || item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
         val verticalPadding = if (compact) 8.dp else 14.dp
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open)
+        val singleAction = actions == null
+        Row(Modifier.fillMaxWidth().then(if (singleAction) Modifier.clickable(role = Role.Button, onClick = open) else Modifier),
+            verticalAlignment = if (compact && news) Alignment.CenterVertically else Alignment.Top) {
+            if (compact && news && item.image != null && LocalReading.current.images) {
+                AsyncImage(item.image, null, Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp)
+                    .size(width = 84.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)
+                    .background(colors.surfaceContainerHigh), contentScale = ContentScale.Crop)
+            }
+            if (item.key.kind == PageKind.Qms) {
+                Box(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp).size(42.dp)
+                    .background(colors.primaryContainer, androidx.compose.foundation.shape.CircleShape)
+                    .then(if (singleAction) Modifier else Modifier.clickable(onClick = open)), contentAlignment = Alignment.Center) {
+                    Text(item.title.take(1).uppercase(), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Column(Modifier.weight(1f).heightIn(min = 48.dp)
+                .then(if (singleAction) Modifier else Modifier.clickable(role = Role.Button, onClick = open))
                 .semantics { if (item.unread) stateDescription = "Есть новые сообщения" }
                 .padding(start = 16.dp, end = if (actions == null) 16.dp else 4.dp,
-                    top = verticalPadding, bottom = verticalPadding)) {
+                    top = verticalPadding, bottom = verticalPadding), verticalArrangement = Arrangement.Center) {
                 if (item.image != null && !compact && LocalReading.current.images) {
                     AsyncImage(item.image, null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
                     Spacer(Modifier.height(10.dp))
                 }
                 val eyebrow = listOf(item.category, if (news) publicationDate(item.metadata) else item.metadata).filter { it.isNotBlank() }.joinToString(" · ")
-                if (eyebrow.isNotBlank()) Text(eyebrow, color = if (item.unread) foreground else colors.onSurfaceVariant,
+                if (eyebrow.isNotBlank()) Text(eyebrow, color = if (item.unread || news) colors.primary else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium)
                 Text(
                     item.title,
                     color = foreground,
                     style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                    fontWeight = if (item.unread) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = if (item.unread) FontWeight.Bold else FontWeight.Medium,
                 )
                 if (item.summary.isNotBlank() && !(compact && news)) Text(
                     item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
                     color = foreground, style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (compact && item.key.kind == PageKind.Topic) 1 else if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
-            }
-            if (compact && news && item.image != null && LocalReading.current.images) {
-                AsyncImage(item.image, null, Modifier.padding(top = 8.dp, bottom = 8.dp, end = 14.dp).size(58.dp).clickable(onClick = open)
-                    .clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
             }
             if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
         }

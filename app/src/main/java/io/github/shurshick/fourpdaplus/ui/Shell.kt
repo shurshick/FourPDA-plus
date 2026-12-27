@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,10 +101,10 @@ import java.io.IOException
 import kotlinx.coroutines.launch
 
 internal enum class Section(val title: String, val icon: Int) {
-    News("Главная", R.drawable.ic_news),
+    News("Главная", R.drawable.ic_home),
     Forum("Форум", R.drawable.ic_forum),
     Favorites("Избранное", R.drawable.ic_favorites),
-    Qms("QMS", R.drawable.ic_chat),
+    Qms("QMS", R.drawable.ic_mail),
     Settings("Настройки", R.drawable.ic_settings),
 }
 
@@ -268,8 +269,11 @@ private fun TabContent(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (route?.startsWith("quick/") != true && !compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
-                title = { Text(toolbarTitle, fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                title = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (section == Section.News) Icon(painterResource(R.drawable.ic_brand), null,
+                        Modifier.padding(end = 7.dp).size(27.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(toolbarTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
                     if (section == null) IconButton(onClick = { nav.popBackStack() }) {
@@ -286,7 +290,7 @@ private fun TabContent(
                         }
                     }
                     TabButton()
-                    if (route == "feed" || section == Section.News) CategoryMenu { nav.openPage(it) }
+                    if (route == "feed") CategoryMenu { nav.openPage(it) }
                     if (section == Section.Forum) {
                         IconButton(onClick = { nav.navigate("search/0/0") }) {
                             Icon(painterResource(R.drawable.ic_search), "Поиск")
@@ -702,7 +706,7 @@ internal val categories = listOf(
 )
 
 @Composable
-private fun CategoryMenu(open: (PageKey) -> Unit) {
+internal fun CategoryMenu(open: (PageKey) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) { Icon(painterResource(R.drawable.ic_category), "Категории новостей") }
@@ -730,7 +734,7 @@ private fun Catalog(
     val all = sections ?: return
     val children = all.filter { it.parent == parent }
     val parentSection = all.firstOrNull { it.id == parent }
-    val parents = remember(all) { all.mapNotNull { it.parent }.toSet() }
+    val groups = remember(all) { all.groupBy { it.parent } }
     LazyColumn {
         if (parentSection != null) {
             item { Title(parentSection.title) }
@@ -739,18 +743,22 @@ private fun Catalog(
             }
         }
         items(children, key = { it.id }) { item ->
-            CatalogRow(item.title, item.description, leading = { ForumSectionIcon(item) }) {
-                if (item.id in parents) openSection(item.id) else openPage(Site.forum(item.id))
+            val sectionsBelow = groups[item.id].orEmpty()
+            val summary = if (parent == null && item.description.isBlank()) {
+                sectionsBelow.take(3).joinToString("  ·  ") { it.title }
+            } else item.description
+            CatalogRow(item.title, summary, leading = { ForumSectionIcon(item) }, preview = parent == null) {
+                if (sectionsBelow.isNotEmpty()) openSection(item.id) else openPage(Site.forum(item.id))
             }
         }
     }
 }
 
 @Composable
-private fun CatalogRow(title: String, description: String, leading: (@Composable () -> Unit)? = null, action: () -> Unit) {
+private fun CatalogRow(title: String, description: String, leading: (@Composable () -> Unit)? = null, preview: Boolean = false, action: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action)
-            .padding(horizontal = 16.dp, vertical = if (leading == null) 12.dp else 8.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(role = Role.Button, onClick = action)
+            .padding(horizontal = 16.dp, vertical = if (leading == null) 12.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -758,14 +766,16 @@ private fun CatalogRow(title: String, description: String, leading: (@Composable
             androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (description.isNotBlank()) Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (description.isNotBlank()) Text(description, Modifier.padding(top = 2.dp),
+                maxLines = if (preview) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null,
             Modifier.padding(start = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(Modifier.background(MaterialTheme.colorScheme.surface).padding(start = if (leading == null) 16.dp else 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -786,15 +796,18 @@ private fun PreferencesList(
     var showThemes by remember { mutableStateOf(false) }
     var chooseFavoriteOpening by rememberSaveable { mutableStateOf(false) }
     LazyColumn {
-        item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", action = openAccount) }
-        item { CatalogRow("Чтение и лента", "Текст, изображения и экран", action = openReading) }
-        item { CatalogRow("Уведомления", "QMS, упоминания и избранное", action = openAlerts) }
-        item { CatalogRow("Заметки", "Синхронизация и копии SQLite", action = openNotes) }
-        item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", action = openOfflinePages) }
-        item { CatalogRow("Открывать темы из избранного", favoriteOpening.label) { chooseFavoriteOpening = true } }
-        item { CatalogRow("Тема оформления", choice.label) { showThemes = true } }
-        item { CatalogRow("О приложении", "Обновления, помощь и правила", action = openAbout) }
-        item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", action = openDiagnostics) }
+        item { androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) }
+        item { CatalogRow("Аккаунт 4PDA", account ?: "Войти в форум", leading = { SectionGlyph(R.drawable.ic_account) }, action = openAccount) }
+        item { CatalogRow("Чтение и лента", "Текст, изображения и экран", leading = { SectionGlyph(R.drawable.ic_news) }, action = openReading) }
+        item { CatalogRow("Уведомления", "QMS, упоминания и избранное", leading = { SectionGlyph(R.drawable.ic_notify) }, action = openAlerts) }
+        item { androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) }
+        item { CatalogRow("Заметки", "Синхронизация и резервные копии", leading = { SectionGlyph(R.drawable.ic_note) }, action = openNotes) }
+        item { CatalogRow("Сохранённые страницы", "Открыть HTML без сети", leading = { SectionGlyph(R.drawable.ic_offline) }, action = openOfflinePages) }
+        item { CatalogRow("Открывать темы из избранного", favoriteOpening.label, leading = { SectionGlyph(R.drawable.ic_favorites) }) { chooseFavoriteOpening = true } }
+        item { CatalogRow("Тема оформления", choice.label, leading = { SectionGlyph(R.drawable.ic_palette) }) { showThemes = true } }
+        item { androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) }
+        item { CatalogRow("О приложении", "Обновления, помощь и правила", leading = { SectionGlyph(R.drawable.category_admin) }, action = openAbout) }
+        item { CatalogRow("Проверка соединения", "Запросы 4PDA и сравнение с браузером", leading = { SectionGlyph(R.drawable.category_navigation) }, action = openDiagnostics) }
     }
     if (chooseFavoriteOpening) AlertDialog(
         onDismissRequest = { chooseFavoriteOpening = false },
