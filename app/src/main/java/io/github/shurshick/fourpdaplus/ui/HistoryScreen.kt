@@ -43,9 +43,10 @@ internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey)
         if (visits.isEmpty()) item { Text("Здесь появятся прочитанные темы", Modifier.padding(20.dp)) }
         if (visits.isNotEmpty()) item {
             var menu by remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                ListFilter("Поиск в истории", filterText, { filterText = it })
-                Text("Недавние темы · " + visits.size, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SearchField("Поиск в истории · " + visits.size, filterText) { filterText = it }
+                }
                 Box {
                     IconButton(onClick = { menu = true }) {
                         Icon(painterResource(R.drawable.ic_more_vert), "Управление историей")

@@ -93,7 +93,7 @@ internal fun ModerationDialog(topic: String, model: PageViewModel, close: () -> 
                         if ("del" in panel.actions) FilterChip(!move, { move = false }, { Text("Удаление") })
                     }
                     if (move) OutlinedTextField(destination, { destination = it.filter(Char::isDigit).take(18) },
-                        singleLine = true, label = { Text("Номер темы") })
+                        singleLine = true, shape = androidx.compose.material3.MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Номер темы") })
                 }
             }
         },

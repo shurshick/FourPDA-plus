@@ -26,19 +26,19 @@ internal fun HomeHeader(history: TopicHistory, owner: String, open: (PageKey) ->
     val resume: @Composable () -> Unit = {
         recent.firstOrNull()?.let { last ->
             Surface(onClick = { open(PageKey(PageKind.Topic, last.url)) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                 color = Color(0xFF142E46), contentColor = Color.White, shape = MaterialTheme.shapes.large) {
                 val illustrated = windowWidthDp() >= 350 && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
                 Box {
                     if (illustrated) androidx.compose.foundation.Image(painterResource(R.drawable.reading_art), null,
-                        Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(100.dp))
-                    Column(Modifier.padding(start = 16.dp, end = if (illustrated) 101.dp else 14.dp, top = 14.dp, bottom = 14.dp)) {
+                        Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(84.dp))
+                    Column(Modifier.padding(start = 16.dp, end = if (illustrated) 86.dp else 14.dp, top = 11.dp, bottom = 11.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(painterResource(R.drawable.ic_history), null, Modifier.size(16.dp), tint = Color(0xFF82E8D7))
                             Text("Продолжить чтение", Modifier.padding(start = 6.dp),
                                 style = MaterialTheme.typography.labelLarge, color = Color(0xFF82E8D7))
                         }
-                        Text(last.title, Modifier.padding(vertical = 7.dp), style = MaterialTheme.typography.titleLarge,
+                        Text(last.title, Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(visitDate(last.openedAt), Modifier.weight(1f), color = Color(0xFFC5D7E5), style = MaterialTheme.typography.bodySmall)
@@ -99,7 +99,7 @@ internal fun NewsShortcuts(showMenu: Boolean, open: (PageKey) -> Unit, query: St
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((name, path) in shortcuts) {
                 item {
-                    FilledTonalButton(onClick = { open(PageKey(PageKind.Feed, Site.HOME + path)) },
+                    FilledTonalButton(shape = MaterialTheme.shapes.medium, onClick = { open(PageKey(PageKind.Feed, Site.HOME + path)) },
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface)) { Text(name) }

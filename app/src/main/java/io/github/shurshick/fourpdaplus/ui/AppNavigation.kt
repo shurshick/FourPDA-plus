@@ -36,7 +36,27 @@ internal enum class ForumTab(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ForumTabs(selected: ForumTab, select: (ForumTab) -> Unit) {
-    PrimaryScrollableTabRow(edgePadding = 0.dp, selectedTabIndex = selected.ordinal, containerColor = MaterialTheme.colorScheme.surface) {
+    val colors = MaterialTheme.colorScheme
+    if (windowWidthDp() >= 316 * androidx.compose.ui.platform.LocalDensity.current.fontScale) {
+        Row(Modifier.fillMaxWidth().background(colors.surface).selectableGroup().padding(horizontal = 4.dp)) {
+            for (tab in ForumTab.entries) {
+                val active = tab == selected
+                androidx.compose.foundation.layout.Box(
+                    Modifier.weight(if (tab == ForumTab.Mentions) 1.36f else 1f)
+                        .heightIn(min = 48.dp).selectable(active, role = Role.Tab) { select(tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(tab.label, Modifier.background(if (active) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                        MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                }
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        return
+    }
+    PrimaryScrollableTabRow(edgePadding = 0.dp, selectedTabIndex = selected.ordinal, containerColor = colors.surface) {
         for (tab in ForumTab.entries) Tab(
             selected = tab == selected, onClick = { select(tab) },
             selectedContentColor = MaterialTheme.colorScheme.primary,
@@ -70,13 +90,13 @@ private fun Destination(section: Section, active: Boolean, label: Boolean, modif
     val colors = MaterialTheme.colorScheme
     val tint = animateColorAsState(if (active) colors.primary else colors.onSurfaceVariant, label = "navigation").value
     Column(
-        modifier.heightIn(min = if (label) 58.dp else 50.dp)
+        modifier.heightIn(min = if (label) 56.dp else 50.dp)
             .selectable(active, role = Role.Tab) { select(section) }.padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         Icon(painterResource(if (active) section.selectedIcon else section.icon),
-            if (label) null else section.title, Modifier.size(25.dp), tint = tint)
+            if (label) null else section.title, Modifier.size(23.dp), tint = tint)
         if (label) Text(section.title, maxLines = 1, style = MaterialTheme.typography.labelSmall,
             fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = tint)

@@ -52,9 +52,9 @@ internal fun SectionGlyph(glyph: Int, url: String? = null) {
         else -> colors.primary
     }
     val fallback = painterResource(glyph)
-    Box(Modifier.size(40.dp).background(ink.copy(alpha = if (dark) .15f else .09f), MaterialTheme.shapes.medium),
+    Box(Modifier.size(36.dp).background(ink.copy(alpha = if (dark) .15f else .09f), MaterialTheme.shapes.medium),
         contentAlignment = Alignment.Center) {
-        if (url == null) Icon(fallback, null, Modifier.size(24.dp), tint = ink)
+        if (url == null) Icon(fallback, null, Modifier.size(21.dp), tint = ink)
         else AsyncImage(url, null, modifier = Modifier.size(28.dp),
             placeholder = fallback, error = fallback, contentScale = ContentScale.Fit)
     }

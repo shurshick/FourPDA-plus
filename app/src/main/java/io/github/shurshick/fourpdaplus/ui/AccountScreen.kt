@@ -159,11 +159,11 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
         } else if (state.bitmap != null) item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(login, { login = it.take(255) }, Modifier.fillMaxWidth(),
-                    label = { Text("Логин") }, singleLine = true)
+                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Логин") }, singleLine = true)
                 OutlinedSecureTextField(
                     state = password,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Пароль") },
+                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Пароль") },
                     textObfuscationMode = TextObfuscationMode.Hidden,
                 )
                 state.bitmap?.let { bitmap ->
@@ -176,7 +176,7 @@ internal fun AccountScreen(model: AccountModel, openProfile: (String) -> Unit) {
                 }
                 TextButton(onClick = model::refresh) { Text("Обновить капчу") }
                 OutlinedTextField(digits, { digits = it.filter { digit -> digit in '0'..'9' }.take(4) }, Modifier.fillMaxWidth(),
-                    label = { Text("Число с картинки") }, singleLine = true,
+                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Число с картинки") }, singleLine = true,
                     supportingText = { Text("Введи написанное число цифрами") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 if (state.canRemember) {

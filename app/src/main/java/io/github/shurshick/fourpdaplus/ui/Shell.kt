@@ -269,6 +269,7 @@ private fun TabContent(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (route?.startsWith("quick/") != true && !compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
+                expandedHeight = 52.dp,
                 title = { Row(verticalAlignment = Alignment.CenterVertically) {
                     if (section == Section.News) Icon(painterResource(R.drawable.ic_brand), null,
                         Modifier.padding(end = 7.dp).size(27.dp), tint = MaterialTheme.colorScheme.primary)
@@ -767,7 +768,7 @@ private fun Catalog(
 private fun CatalogRow(title: String, description: String, leading: (@Composable () -> Unit)? = null, preview: Boolean = false, action: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(role = Role.Button, onClick = action)
-            .padding(horizontal = 16.dp, vertical = if (leading == null) 12.dp else 10.dp),
+            .padding(horizontal = 16.dp, vertical = if (leading == null) 10.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {

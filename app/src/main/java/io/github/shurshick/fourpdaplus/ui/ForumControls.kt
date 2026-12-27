@@ -69,7 +69,7 @@ internal fun PageNavigation(pager: ForumPager, open: (PageKey) -> Unit, showEnds
                 Column {
                     OutlinedTextField(
                         value = number, onValueChange = { number = it.filter { char -> char in '0'..'9' }.take(7) },
-                        label = { Text("Номер страницы") }, singleLine = true,
+                        shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Номер страницы") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     FlowRow {

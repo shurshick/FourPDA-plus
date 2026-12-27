@@ -1,5 +1,8 @@
 package io.github.shurshick.fourpdaplus.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -83,7 +86,22 @@ private val dark = darkColorScheme(
     surfaceContainerHighest = Color(0xFF293548),
 )
 
+@Composable
+internal fun formColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = .58f),
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+)
+
+private val shapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(9.dp),
+    medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(18.dp),
+)
+
 private val typography = Typography(
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
     headlineSmall = TextStyle(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
     titleLarge = TextStyle(letterSpacing = (-0.4).sp, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
     titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = (-0.15).sp, fontWeight = FontWeight.Medium),
@@ -117,5 +135,5 @@ internal fun FourPdaTheme(useDark: Boolean, amoled: Boolean, content: @Composabl
             primaryContainer = Color(0xFF603609), onPrimaryContainer = Color(0xFFFFE9CF))
         else colors.copy(primary = Color(0xFF904500), primaryContainer = Color(0xFFFFE5C9), onPrimaryContainer = Color(0xFF5F3000))
     }
-    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    MaterialTheme(shapes = shapes, colorScheme = scheme, typography = typography, content = content)
 }

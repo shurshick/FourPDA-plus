@@ -422,20 +422,31 @@ internal fun PageScreen(
                         NewsShortcuts(home != null, navigate, filterText) { filterText = it }
                     }
                     if (key.kind != PageKind.Mentions) item {
-                        val headingInToolbar = key.kind == PageKind.Mentions ||
-                            key.kind == PageKind.Qms && url?.queryParameter("mid") == null
                         if (key.kind == PageKind.Qms) {
-                            ListFilter(if (headingInToolbar) "Поиск контактов" else "Поиск диалогов", filterText, { filterText = it })
-                        }
-                        if (!headingInToolbar && key != Site.allNews && content.title.isNotBlank()) Title(content.title)
-                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (key.kind == PageKind.Qms) url?.queryParameter("mid")?.let { member ->
-                                TextButton(onClick = { navigate(Site.profile(member)) }) { Text("Профиль") }
-                                if (content.removableThreads.isNotEmpty()) TextButton(
-                                    onClick = { removing = true }, enabled = !state.qmsSending,
-                                ) { Text("Удалить диалог…") }
-                                if (content.qmsRecipient != null) TextButton(onClick = { newQms = true }) { Text("Новый диалог") }
+                            val member = url?.queryParameter("mid")
+                            if (member != null) {
+                                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.weight(1f).heightIn(min = 52.dp).clickable { navigate(Site.profile(member)) },
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Initial(content.title)
+                                        Text(content.title, Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (content.qmsRecipient != null) androidx.compose.material3.FilledIconButton(onClick = { newQms = true }) {
+                                        Icon(painterResource(R.drawable.ic_compose), "Новый диалог")
+                                    }
+                                    Box {
+                                        TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню диалогов") {
+                                            MenuAction("Профиль", { topicMenu = false }) { navigate(Site.profile(member)) }
+                                            if (content.removableThreads.isNotEmpty() && !state.qmsSending)
+                                                MenuAction("Удалить диалог…", { topicMenu = false }) { removing = true }
+                                        }
+                                    }
+                                }
                             }
+                            SearchField(if (member == null) "Поиск контактов" else "Поиск диалогов", filterText) { filterText = it }
+                        } else if (key != Site.allNews && content.title.isNotBlank()) Title(content.title)
+                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (forumId != null) {
                                 IconButton(onClick = { filters = true }) {
                                     Icon(painterResource(R.drawable.ic_filter), "Фильтры")
@@ -770,7 +781,30 @@ internal fun Title(text: String) {
 @Composable
 internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val background = if (item.unread) colors.primaryContainer else colors.surface
+    if (item.key.kind == PageKind.Qms && actions == null) {
+        val thread = qmsThreadUrl(item.key.url)
+        Row(Modifier.fillMaxWidth().background(if (item.unread) colors.primaryContainer.copy(alpha = .4f) else colors.surface)
+            .clickable(role = Role.Button, onClick = open).padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (thread) Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(22.dp),
+                tint = if (item.unread) colors.primary else colors.onSurfaceVariant)
+            else Box {
+                Initial(item.title)
+                if (item.image != null && LocalReading.current.images)
+                    AsyncImage(item.image, null, Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.weight(1f).heightIn(min = 32.dp), verticalArrangement = Arrangement.Center) {
+                Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = if (item.unread) FontWeight.Bold else FontWeight.Medium)
+                if (item.metadata.isNotBlank()) Text(item.metadata, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            if (item.unread) Text(item.unreadCount.toString(), Modifier.background(colors.primary, MaterialTheme.shapes.medium)
+                .padding(horizontal = 7.dp, vertical = 2.dp).semantics { stateDescription = item.summary },
+                style = MaterialTheme.typography.labelMedium, color = colors.onPrimary)
+        }
+        HorizontalDivider(Modifier.padding(start = if (thread) 48.dp else 62.dp), color = colors.outlineVariant)
+        return
+    }
+    val background = if (item.unread) colors.primaryContainer.copy(alpha = .64f) else colors.surface
     val foreground = if (item.unread) colors.onPrimaryContainer else colors.onSurface
     Box(
         Modifier.fillMaxWidth().background(background),
@@ -782,21 +816,14 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
         val news = item.key.kind == PageKind.Article
         val showImage = LocalReading.current.images && (!news || LocalReading.current.feedImages)
         val compact = (news && LocalReading.current.compactNews) || item.key.kind in setOf(PageKind.Topic, PageKind.Profile, PageKind.Qms) || actions != null
-        val verticalPadding = if (compact) 8.dp else 14.dp
+        val verticalPadding = if (compact) 7.dp else 11.dp
         val singleAction = actions == null
         Row(Modifier.fillMaxWidth().then(if (singleAction) Modifier.clickable(role = Role.Button, onClick = open) else Modifier),
             verticalAlignment = if (compact && news) Alignment.CenterVertically else Alignment.Top) {
             if (compact && news && item.image != null && showImage) {
                 AsyncImage(item.image, null, Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp)
-                    .size(width = 84.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)
+                    .size(width = 76.dp, height = 58.dp).clip(MaterialTheme.shapes.medium)
                     .background(colors.surfaceContainerHigh), contentScale = ContentScale.Crop)
-            }
-            if (item.key.kind == PageKind.Qms) {
-                Box(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp).size(42.dp)
-                    .background(colors.primaryContainer, androidx.compose.foundation.shape.CircleShape)
-                    .then(if (singleAction) Modifier else Modifier.clickable(onClick = open)), contentAlignment = Alignment.Center) {
-                    Text(item.title.take(1).uppercase(), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
-                }
             }
             Column(Modifier.weight(1f).heightIn(min = 48.dp)
                 .then(if (singleAction) Modifier else Modifier.clickable(role = Role.Button, onClick = open))
@@ -818,7 +845,7 @@ internal fun EntryRow(item: Entry, actions: (@Composable () -> Unit)? = null, op
                 )
                 if (item.summary.isNotBlank() && !(compact && news)) Text(
                     item.summary, Modifier.padding(top = if (compact) 2.dp else 5.dp),
-                    color = foreground, style = MaterialTheme.typography.bodyMedium,
+                    color = if (item.unread) foreground else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (compact && item.key.kind == PageKind.Topic) 1 else if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
             if (actions != null) Box(Modifier.padding(end = 2.dp)) { actions() }
@@ -909,7 +936,7 @@ private fun DeviceList(page: Page.Listing, open: (PageKey) -> Unit) {
     }
     androidx.compose.material3.OutlinedTextField(
         value = query, onValueChange = { query = it }, singleLine = true,
-        label = { Text(page.title + " · " + rows.size + if (page.entries.firstOrNull()?.key?.kind == PageKind.Devices) " брендов" else " моделей") },
+        shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text(page.title + " · " + rows.size + if (page.entries.firstOrNull()?.key?.kind == PageKind.Devices) " брендов" else " моделей") },
         placeholder = { Text(if (page.entries.firstOrNull()?.key?.kind == PageKind.Devices) "Найти производителя" else "Найти модель") },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
         trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {

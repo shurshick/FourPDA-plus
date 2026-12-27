@@ -26,7 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,10 +152,7 @@ internal fun AttachmentsScreen(
         val direct = model.index == null
         if (direct && transfer != null) return@Column
         if (files != null && files.size > 1) {
-            OutlinedTextField(
-                value = filter, onValueChange = { filter = it }, label = { Text("Имя файла") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            )
+            SearchField("Имя файла", filter, limit = Int.MAX_VALUE) { filter = it }
         }
         LazyColumn {
             if (files?.isEmpty() == true) item { Text("В этой теме нет доступных вложений", Modifier.padding(16.dp)) }

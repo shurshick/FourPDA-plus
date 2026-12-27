@@ -103,15 +103,15 @@ internal fun Reader(
         ${if (chat) """
         body { box-sizing: border-box; min-height: 100vh; padding: 4px 10px 6px; max-width: 60ch; font-size: .94rem;
           display: flex; flex-direction: column; justify-content: flex-end }
-        .qms-date { color: $muted; text-align: center; font-size: .75rem; margin: 8px 0 4px }
+        .qms-date { color: $muted; text-align: center; font-size: .75rem; margin: 12px auto 6px; background: $surface; padding: 3px 10px; border-radius: 12px }
         .qms-message { box-sizing: border-box; width: fit-content; max-width: 89%; min-width: min(9ch, 100%);
-          align-self: flex-start; flex: none; border-radius: 16px 16px 16px 4px; padding: 7px 12px 8px; margin: 2px 0 5px;
+          align-self: flex-start; flex: none; border-radius: 14px 14px 14px 4px; padding: 6px 11px 7px; margin: 2px 0 3px;
           background: $surface; line-height: 1.42 }
         .qms-message header { display: flex; justify-content: space-between; align-items: baseline;
-          gap: 0 8px; flex-wrap: wrap; color: $muted; font-size: .72rem }
+          gap: 0 12px; flex-wrap: wrap; margin-bottom: 2px; color: $muted; font-size: .72rem }
         .qms-message header small { color: inherit; font-size: inherit; white-space: nowrap }
         .qms-message p { margin: 2px 0 }
-        .qms-message.qms-sent { align-self: flex-end; border-radius: 16px 16px 4px 16px;
+        .qms-message.qms-sent { align-self: flex-end; border-radius: 14px 14px 4px 14px;
           background: $accent; color: $accentInk }
         .qms-sent header, .qms-sent a { color: $accentInk }
         """ else ""}

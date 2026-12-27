@@ -766,7 +766,16 @@ class ReaderLiveTest {
             await("Отправить с файлами")
             click("Убрать файл $name")
             await("Отправить")
+            click("Тема")
+            setEditorText("Тестовая тема")
+            click("Сообщение")
+            setEditorText("Локальный черновик")
+            awaitMatching("ready to send") { it.matches("Отправить") && it.isEnabled }
             click("Отмена")
+            click("Продолжить")
+            awaitMatching("restored draft") { it.text?.toString() == "Локальный черновик" }
+            click("Отмена")
+            click("Удалить")
             await("Новый диалог")
         } finally { resolver.delete(uri, null, null) }
     }

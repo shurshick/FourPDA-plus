@@ -83,7 +83,7 @@ internal fun ProfileScreen(
                         ProfileMetric("Сообщения", posts?.value, onPosts)
                     }
                 }
-                androidx.compose.material3.FilledTonalButton(onClick = onQms) {
+                androidx.compose.material3.FilledTonalButton(onClick = onQms, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
                     Icon(painterResource(R.drawable.ic_chat), null, Modifier.padding(end = 6.dp).size(18.dp))
                     Text("Написать в QMS")
                 }
@@ -160,7 +160,7 @@ private fun ProfileAvatar(profile: ForumProfile) {
 
 @Composable
 private fun ProfileMetric(label: String, value: String?, action: () -> Unit) {
-    TextButton(onClick = action, modifier = Modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = action, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(6.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (!value.isNullOrBlank()) Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
             Text(label, style = MaterialTheme.typography.labelMedium)

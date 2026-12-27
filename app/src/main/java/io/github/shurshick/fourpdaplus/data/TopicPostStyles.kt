@@ -48,7 +48,7 @@ a.post-menu {
   text-decoration: none;
 }
 a.post-menu:focus-visible { outline-offset: -3px }
-.post-text { padding: 12px 14px 10px; line-height: 1.53 }
+.post-text { padding: 10px 12px 8px; line-height: 1.5 }
 .post-text > :first-child { margin-top: 0 }
 .post-text > :last-child { margin-bottom: 0 }
 .post-text p, .post-text ul, .post-text ol { margin-block: .5em }

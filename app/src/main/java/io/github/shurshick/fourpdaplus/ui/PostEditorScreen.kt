@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -197,7 +198,7 @@ private fun EditorTools(model: EditorModel, enabled: Boolean, attach: (() -> Uni
             title = { Text(if (link) "Адрес ссылки" else "Заголовок спойлера") },
             text = { androidx.compose.material3.OutlinedTextField(
                 value, { value = it }, singleLine = true,
-                label = { Text(if (link) "https://" else "Заголовок") },
+                shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text(if (link) "https://" else "Заголовок") },
             ) },
             confirmButton = { TextButton(enabled = enabled && valid, onClick = {
                 model.format("$tag=${value.trim()}")
@@ -206,7 +207,7 @@ private fun EditorTools(model: EditorModel, enabled: Boolean, attach: (() -> Uni
             dismissButton = { TextButton(onClick = { argument = null }) { Text("Отмена") } },
         )
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { model.format("b") }, enabled = enabled,
             modifier = Modifier.semantics { contentDescription = "Жирный" }) {

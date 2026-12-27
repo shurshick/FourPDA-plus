@@ -192,7 +192,7 @@ internal fun ReadingSettings() {
 @Composable
 private fun Option(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch, onValueChange = change)
-        .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = 16.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).padding(end = 8.dp))
         Switch(checked = enabled, onCheckedChange = null)
     }

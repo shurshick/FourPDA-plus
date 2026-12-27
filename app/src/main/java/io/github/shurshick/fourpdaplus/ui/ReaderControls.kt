@@ -112,41 +112,44 @@ internal fun QmsComposer(
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(), model::selectMedia)
-            if (state.media.isNotEmpty()) androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 102.dp)) {
-                for (file in state.media) item(key = file.uri.toString()) {
-                    FileRow(file, if (sending) null else ({ model.removeMedia(file.uri) }))
+            QmsFiles(model, state, sending, error)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AttachMedia(model, !sending)
+                        ReaderInput(draft, "Сообщение QMS", Modifier.weight(1f), enabled = !sending, limit = 10_000)
+                    }
                 }
-            }
-            state.mediaStatus?.let { status ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(status, Modifier.weight(1f).padding(start = 12.dp))
-                    androidx.compose.material3.TextButton(onClick = model::cancelMedia) { Text("Отмена") }
-                }
-            }
-            error?.let {
-                Text(
-                    it, Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom,
-            ) {
-                androidx.compose.material3.IconButton(enabled = !sending, onClick = { picker.launch(arrayOf("*/*")) }) {
-                    Icon(painterResource(R.drawable.ic_attachment), "Прикрепить файлы")
-                }
-                ReaderInput(draft, "Сообщение QMS", Modifier.weight(1f), enabled = !sending, limit = 10_000)
                 FilledIconButton(
                     onClick = send, enabled = !loading && !sending && (draft.text.isNotBlank() || state.media.isNotEmpty()),
                     modifier = Modifier.semantics { contentDescription = "Отправить" },
                 ) { Icon(painterResource(R.drawable.ic_send), null) }
             }
-            if (sending) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+internal fun QmsFiles(model: PageViewModel, state: PageState, sending: Boolean, error: String?) {
+    if (sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (state.media.isNotEmpty()) androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 102.dp)) {
+        for (file in state.media) item(key = file.uri.toString()) {
+            FileRow(file, if (sending) null else ({ model.removeMedia(file.uri) }))
+        }
+    }
+    state.mediaStatus?.let { status ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(status, Modifier.weight(1f).padding(start = 12.dp))
+            androidx.compose.material3.TextButton(onClick = model::cancelMedia) { Text("Отмена") }
+        }
+    }
+    error?.let {
+        Text(
+            it, Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

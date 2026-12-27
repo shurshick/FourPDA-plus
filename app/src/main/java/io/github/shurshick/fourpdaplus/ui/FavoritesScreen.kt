@@ -225,12 +225,12 @@ internal fun FavoritesScreen(
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
                     FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         ListFilter("Поиск в избранном", filterText, { filterText = it })
                         FilterChip(unreadOnly, { unreadOnly = !unreadOnly }, { Text("Новые") })
-                        FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые") })
+                        FilterChip(pinnedOnly, { pinnedOnly = !pinnedOnly }, { Text("Закреплённые", style = MaterialTheme.typography.bodySmall) })
                         IconButton(enabled = !busy, onClick = { showOptions = true }) {
                             Icon(painterResource(R.drawable.ic_filter), "Фильтры")
                         }

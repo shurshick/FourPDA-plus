@@ -243,8 +243,7 @@ internal fun NotesScreen(
             }
         }
         if (rows.orEmpty().isNotEmpty() || query.isNotEmpty()) item {
-            OutlinedTextField(query, { model.query.value = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                label = { Text("Поиск по заметкам") }, singleLine = true, shape = MaterialTheme.shapes.large)
+            SearchField("Поиск по заметкам", query, limit = Int.MAX_VALUE) { model.query.value = it }
         }
         if (rows?.isEmpty() == true && !operations.busy) item {
             Text(if (query.isBlank()) "Заметок пока нет" else "Совпадений нет", Modifier.padding(16.dp),
@@ -315,7 +314,7 @@ private fun NotesServerDialog(
                 Text("Синхронизация отправит на сервер локальные заметки и их изменения.")
                 OutlinedSecureTextField(
                     url, Modifier.fillMaxWidth(),
-                    label = { Text("Адрес сервера") },
+                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Адрес сервера") },
                     textObfuscationMode = TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
@@ -409,9 +408,9 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it; error = null }, Modifier.fillMaxWidth(), enabled = !saving,
-                    label = { Text("Заголовок заметки") }, singleLine = true)
+                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Заголовок заметки") }, singleLine = true)
                 OutlinedTextField(body, { body = it; error = null }, Modifier.fillMaxWidth(), enabled = !saving,
-                    label = { Text("Текст заметки") }, minLines = 3, maxLines = 7)
+                    shape = MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Текст заметки") }, minLines = 3, maxLines = 7)
                 if (seed.topicId.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (seed.postId.isBlank()) seed.topic.ifBlank { "Заметка к теме" }
                         else seed.topic.ifBlank { "Заметка к сообщению" } + " · Сообщение", style = MaterialTheme.typography.bodySmall)

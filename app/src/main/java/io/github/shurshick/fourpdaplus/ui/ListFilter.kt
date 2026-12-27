@@ -19,15 +19,7 @@ internal fun ListFilter(
     var expanded by remember { mutableStateOf(false) }
     if (expanded || value.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            OutlinedTextField(
-                value, { change(it.take(160)) }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text(label) },
-                trailingIcon = {
-                    IconButton(onClick = { change(""); expanded = false }) {
-                        Icon(painterResource(R.drawable.ic_close), "Закрыть фильтр")
-                    }
-                },
-            )
+            SearchField(label, value, close = { expanded = false }, change = change)
             if (searchSite != null) TextButton(
                 enabled = value.isNotBlank(), onClick = { searchSite(value.trim()) }, modifier = Modifier.align(Alignment.End),
             ) { Text("Искать на всём сайте") }
@@ -35,4 +27,20 @@ internal fun ListFilter(
     } else IconButton(onClick = { expanded = true }) {
         Icon(painterResource(R.drawable.ic_search), label)
     }
+}
+
+@Composable
+internal fun SearchField(label: String, value: String, close: (() -> Unit)? = null, limit: Int = 160, change: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(value, { change(it.take(limit)) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = if (close == null) 12.dp else 0.dp, vertical = 4.dp),
+        singleLine = true, placeholder = { Text(label) }, shape = MaterialTheme.shapes.medium,
+        colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedContainerColor = colors.surfaceContainer, focusedContainerColor = colors.surfaceContainer),
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) },
+        trailingIcon = if (value.isEmpty() && close == null) null else ({
+            IconButton(onClick = { change(""); close?.invoke() }) {
+                Icon(painterResource(R.drawable.ic_close), "Закрыть фильтр")
+            }
+        }))
 }

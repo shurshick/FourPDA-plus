@@ -100,7 +100,9 @@ internal fun parseQms(doc: Document): Page? {
             else Regex("""\(\s*\d+\s*/\s*(\d+)\s*\)\s*$""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val title = if (targetThread == null) name else name.replace(Regex("""\s*\(\d+(?:\s*/\s*\d+)?\)\s*$"""), "")
         val timestamp = item.selectFirst("time, .date")?.text().orEmpty()
-        Entry(key, title, metadata = if (targetThread == null) timestamp else badge?.text().orEmpty().ifBlank { timestamp },
+        Entry(key, title, image = if (targetThread != null) null else item.selectFirst("img[src]")?.let {
+            Site.link(doc.location(), it.attr("src"))?.takeIf(Site::allowed)?.toString()
+        }, metadata = if (targetThread == null) timestamp else badge?.text().orEmpty().ifBlank { timestamp },
             summary = if (unread > 0) "Новых сообщений: $unread" else "", unread = unread > 0, unreadCount = unread)
     }.distinctBy(Entry::key)
     val partner = member?.let { id ->

@@ -33,7 +33,7 @@ internal fun ReputationDialog(model: PageViewModel, action: ReputationAction, na
                     ready == null || sending -> LinearProgressIndicator()
                     else -> OutlinedTextField(
                         value = reason, onValueChange = { reason = it.take(ready.maxLength) },
-                        label = { Text("Причина") }, maxLines = 5, isError = !encodingOk,
+                        shape = androidx.compose.material3.MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Причина") }, maxLines = 5, isError = !encodingOk,
                         supportingText = { Text(if (encodingOk) "${reason.length} / ${ready.maxLength}" else "Замените неподдерживаемые символы") },
                     )
                 }

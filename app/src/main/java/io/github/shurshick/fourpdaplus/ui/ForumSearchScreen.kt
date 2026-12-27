@@ -106,7 +106,7 @@ internal fun ForumSearchScreen(
 
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(query, { query = it.take(255) }, Modifier.fillMaxWidth(), label = { Text("Поисковый запрос") }, singleLine = true)
+                OutlinedTextField(query, { query = it.take(255) }, Modifier.fillMaxWidth(), shape = androidx.compose.material3.MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Поисковый запрос") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         model.start(SearchQuery(query, author, forum, topic, subforums, source, sort, posts))
@@ -114,7 +114,7 @@ internal fun ForumSearchScreen(
                     TextButton(onClick = { filters = !filters }) { Text("Параметры") }
                 }
                 if (filters) {
-                    OutlinedTextField(author, { author = it.take(255) }, Modifier.fillMaxWidth(), label = { Text("Автор") }, singleLine = true)
+                    OutlinedTextField(author, { author = it.take(255) }, Modifier.fillMaxWidth(), shape = androidx.compose.material3.MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Автор") }, singleLine = true)
                     OptionMenu("Искать", sources.getValue(source), sources.keys.toList(), sources::getValue) { source = it }
                     OptionMenu("Сортировка", sorts.getValue(sort), sorts.keys.toList(), sorts::getValue) { sort = it }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
