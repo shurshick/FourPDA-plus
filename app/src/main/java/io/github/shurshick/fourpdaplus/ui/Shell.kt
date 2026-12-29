@@ -209,7 +209,7 @@ private fun TabContent(
         "attachments/{topic}", "file/{url}" -> "Вложения"
         "catalog/{parent}" -> "Форум"
         editorRoute -> "Редактор"
-        "search/{forum}/{topic}?author={author}&posts={posts}" -> when {
+        "search/{forum}/{topic}?author={author}&posts={posts}&member={member}" -> when {
             current?.arguments?.getString("topic")?.let { it != "0" } == true -> "Поиск в теме"
             current?.arguments?.getString("forum")?.let { it != "0" } == true -> "Поиск в разделе"
             else -> "Поиск по форуму"
@@ -475,9 +475,10 @@ private fun TabContent(
                     HistoryScreen(app.history, account?.id ?: "guest") { nav.openPage(it) }
                 }
                 composable(
-                    "search/{forum}/{topic}?author={author}&posts={posts}",
+                    "search/{forum}/{topic}?author={author}&posts={posts}&member={member}",
                     arguments = listOf(
                         navArgument("author") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("member") { type = NavType.StringType; defaultValue = "" },
                         navArgument("posts") { type = NavType.BoolType; defaultValue = true },
                     ),
                 ) { entry ->
@@ -486,7 +487,7 @@ private fun TabContent(
                     val factory = viewModelFactory { initializer { ForumSearchModel(accountHttp) } }
                     ForumSearchScreen(viewModel(key = "search-${account?.http?.hashCode()}", factory = factory),
                         forum, topic, entry.arguments?.getString("author").orEmpty(),
-                        entry.arguments?.getBoolean("posts") ?: true, { nav.openPage(it) }, openExternal)
+                        entry.arguments?.getBoolean("posts") ?: true, entry.arguments?.getString("member"), { nav.openPage(it) }, openExternal)
                 }
                 composable(Section.Settings.name) {
                     PreferencesList(theme, account?.name, { nav.navigate("diagnostics") },
@@ -663,7 +664,7 @@ private fun RemotePage(
         notes = { topic, title -> nav.openNotes(topic, title) },
         addNote = { newNote = it },
         search = { forum, topic -> nav.navigate("search/${forum ?: "0"}/${topic ?: "0"}") },
-        searchAuthor = { author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts") },
+        searchAuthor = { id, author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts&member=$id") },
         compose = { target ->
             nav.navigate("compose/${target.mode}/${target.forum}/${target.topic ?: "0"}/${target.post ?: "0"}?nick=${Uri.encode(target.nick.orEmpty())}")
             target.selectionQuote?.let { nav.currentBackStackEntry?.savedStateHandle?.set("excerpt", it) }

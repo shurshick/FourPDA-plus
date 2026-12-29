@@ -313,13 +313,20 @@ internal fun Reader(
                                                 }
                                             }
                                         }
-                                        view.setOnScrollChangeListener { _, _, y, _, oldY ->
+                                        fun trackScroll(y: Int) {
                                             scroll = y
-                                            if (location != null && y != oldY) {
+                                            if (location != null) {
                                                 scrolledAt = System.currentTimeMillis()
                                                 view.removeCallbacks(rememberPost)
                                                 view.postDelayed(rememberPost, 250)
                                             }
+                                        }
+                                        view.setOnScrollChangeListener { _, _, y, _, oldY ->
+                                            if (y != oldY) trackScroll(y)
+                                        }
+                                        // The reader can already be scrolled before the first visual callback.
+                                        if (location != null && target == null && offset < 0 && view.scrollY > 0) {
+                                            trackScroll(view.scrollY)
                                         }
                                         // Android WebView can report zero for viewport units inside a Compose-weighted view.
                                         if (chat) view.evaluateJavascript(

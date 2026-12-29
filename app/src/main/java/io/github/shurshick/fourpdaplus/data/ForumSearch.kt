@@ -15,12 +15,14 @@ internal data class SearchQuery(
     val source: String,
     val sort: String,
     val posts: Boolean,
+    val authorId: String? = null,
 ) {
     fun url(): HttpUrl = forumHome.newBuilder()
         .addQueryParameter("act", "search")
         .addEncodedQueryParameter("query", URLEncoder.encode(text.trim(), "windows-1251"))
-        .addEncodedQueryParameter("username", URLEncoder.encode(author.trim(), "windows-1251"))
         .apply {
+            if (authorId?.toLongOrNull()?.let { it > 0 } == true) addQueryParameter("username-id", authorId)
+            else addEncodedQueryParameter("username", URLEncoder.encode(author.trim(), "windows-1251"))
             forum?.let { addQueryParameter("forums[]", it) }
             topic?.let { addQueryParameter("topics[]", it) }
         }

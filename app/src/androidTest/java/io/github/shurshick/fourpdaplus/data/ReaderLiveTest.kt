@@ -244,6 +244,25 @@ class ReaderLiveTest {
         error("Post $id was not at the top: offset=$top, first visible=${visibleTopicPost()}")
     }
 
+    @Test fun searchesFromProfile(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("forumRead") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        open(Site.profile(account.id))
+        for (posts in listOf(true, false)) {
+            val query = SearchQuery("", account.name, null, null, true, if (posts) "pst" else "all", "dd", posts, account.id)
+            val titles = searchForum(http, query.url()).entries.map { it.title }
+            check(titles.isNotEmpty())
+            await("Написать в QMS")
+            click(if (posts) "Сообщения" else "Темы")
+            await("Параметры")
+            awaitMatching("profile results, posts=$posts") { it.text?.toString() in titles }
+            back()
+        }
+        await("Написать в QMS")
+    }
+
     @Test fun opensAuthorProfilesFromLiveTopic(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("postAuthor4pda") == "true")
         app.auth.restore()

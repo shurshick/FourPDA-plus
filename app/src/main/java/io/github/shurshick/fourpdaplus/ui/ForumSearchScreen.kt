@@ -83,6 +83,7 @@ internal fun ForumSearchScreen(
     topic: String?,
     initialAuthor: String,
     initialPosts: Boolean,
+    initialAuthorId: String?,
     open: (PageKey) -> Unit,
     external: (String) -> Unit,
 ) {
@@ -94,9 +95,11 @@ internal fun ForumSearchScreen(
     var subforums by rememberSaveable { mutableStateOf(true) }
     var posts by rememberSaveable { mutableStateOf(initialPosts) }
     var filters by rememberSaveable { mutableStateOf(initialAuthor.isNotBlank()) }
-    LaunchedEffect(model, initialAuthor) {
+    fun currentQuery() = SearchQuery(query, author, forum, topic, subforums, source, sort, posts,
+        authorId = initialAuthorId.takeIf { author == initialAuthor })
+    LaunchedEffect(model, initialAuthor, initialAuthorId) {
         if (initialAuthor.isNotBlank() && state.url == null) {
-            model.start(SearchQuery(query, author, forum, topic, subforums, source, sort, posts))
+            model.start(currentQuery())
         }
     }
     val sources = mapOf("all" to "Везде", "top" to "В заголовках", "pst" to "В сообщениях")
@@ -109,7 +112,7 @@ internal fun ForumSearchScreen(
                 OutlinedTextField(query, { query = it.take(255) }, Modifier.fillMaxWidth(), shape = androidx.compose.material3.MaterialTheme.shapes.medium, colors = formColors(), label = { Text("Поисковый запрос") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(shape = androidx.compose.material3.MaterialTheme.shapes.medium, onClick = {
-                        model.start(SearchQuery(query, author, forum, topic, subforums, source, sort, posts))
+                        model.start(currentQuery())
                     }, enabled = !state.loading && (query.isNotBlank() || author.isNotBlank())) { Text("Искать") }
                     TextButton(onClick = { filters = !filters }) { Text("Параметры") }
                 }

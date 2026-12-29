@@ -124,7 +124,7 @@ internal fun PageScreen(
     notes: (String, String) -> Unit,
     addNote: (LocalNote) -> Unit,
     search: (String?, String?) -> Unit,
-    searchAuthor: (String, Boolean) -> Unit,
+    searchAuthor: (String, String, Boolean) -> Unit,
     compose: (ComposerTarget) -> Unit,
     quickReply: ((String, String) -> Unit)?,
     home: (@Composable () -> Unit)? = null,
@@ -581,8 +581,8 @@ internal fun PageScreen(
                     content.value,
                     onQms = { navigate(qmsPage(profileId)) },
                     onReputation = { navigate(reputationPage(profileId)) },
-                    onPosts = { searchAuthor(content.value.name, true) },
-                    onTopics = { searchAuthor(content.value.name, false) },
+                    onPosts = { searchAuthor(profileId, content.value.name, true) },
+                    onTopics = { searchAuthor(profileId, content.value.name, false) },
                     onLink = { link ->
                         val destination = Site.link(key.url, link)?.let(Site::destination)
                         if (destination == null) openExternal(link) else navigate(destination)

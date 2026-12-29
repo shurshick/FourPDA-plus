@@ -141,6 +141,16 @@ class ForumFeaturesTest {
     }
 
     @Test
+    fun profileSearchUsesMemberIdAndManualSearchKeepsName() {
+        val query = SearchQuery("", "Author", null, null, true, "pst", "dd", true, "123")
+        assertEquals("123", query.url().queryParameter("username-id"))
+        assertEquals(null, query.url().queryParameter("username"))
+        val manual = query.copy(authorId = null).url()
+        assertEquals("Author", manual.queryParameter("username"))
+        assertEquals(null, manual.queryParameter("username-id"))
+    }
+
+    @Test
     fun searchUsesCyrillicEncodingAndForumAndTopicParameters() {
         val query = SearchQuery("Тест", "", "4", "42", true, "pst", "dd", true).url()
         assertTrue(query.encodedQuery.orEmpty().contains("query=%D2%E5%F1%F2"))
