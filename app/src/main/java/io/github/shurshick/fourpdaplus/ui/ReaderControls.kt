@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
@@ -49,21 +50,28 @@ internal fun ReaderBar(
     title: String,
     back: () -> Unit,
     subtitle: String? = null,
+    contact: io.github.shurshick.fourpdaplus.data.Entry? = null,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    Surface(color = spaceColor(), contentColor = Color.White) {
+    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Назад") }
+                if (contact != null) Box(Modifier.padding(end = 8.dp)) {
+                    Initial(contact.title)
+                    if (contact.image != null && LocalReading.current.images)
+                        coil3.compose.AsyncImage(contact.image, null, Modifier.size(36.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                }
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(
                         title, Modifier.semantics { heading() },
                         maxLines = if (subtitle == null) 2 else 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     )
                     if (subtitle != null) Text(
                         subtitle, style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = .85f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f),
                     )
                 }
                 actions()
@@ -115,13 +123,17 @@ internal fun QmsComposer(
         shape = MaterialTheme.shapes.extraLarge) {
         Column {
             QmsFiles(model, state, sending, error)
-            if (draft.text.isEmpty() && state.media.isEmpty()) MediaShortcuts(model, !sending)
+            val mediaMenu = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            if (mediaMenu.value) MediaShortcuts(model, !sending)
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
                 Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         AttachMedia(model, !sending)
                         ReaderInput(draft, "Сообщение QMS", Modifier.weight(1f), enabled = !sending, limit = 10_000)
+                        IconButton(onClick = { mediaMenu.value = !mediaMenu.value }, enabled = !sending) {
+                            Icon(painterResource(R.drawable.ic_gallery), "Галерея и камера", Modifier.size(21.dp))
+                        }
                     }
                 }
                 FilledIconButton(
@@ -175,7 +187,7 @@ private fun ReaderInput(
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         decorator = { field ->
-            Surface(shape = MaterialTheme.shapes.large, color = if (singleLine) colors.surfaceContainer else colors.surface) {
+            Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
                 Box(
                     Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -190,10 +202,10 @@ private fun ReaderInput(
 
 @Composable
 internal fun HeaderChip(title: String, icon: Int, active: Boolean = false, onClick: () -> Unit) {
-    val ink = if (active) spaceColor() else Color.White
+    val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Box(Modifier.heightIn(min = 42.dp).widthIn(max = 180.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Row(Modifier.background(Color.White.copy(alpha = if (active) 1f else .14f), MaterialTheme.shapes.extraLarge)
+        Row(Modifier
             .padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(icon), null, Modifier.size(15.dp), tint = ink)

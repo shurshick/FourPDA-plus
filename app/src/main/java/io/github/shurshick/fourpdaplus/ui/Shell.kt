@@ -283,10 +283,15 @@ private fun TabContent(
             if (route?.startsWith("quick/") != true && !compactReader && !editorOwnBar && !attachmentsOwnBar) TopAppBar(
                 expandedHeight = 48.dp,
                 title = { Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(toolbarTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1,
+                    Text(androidx.compose.ui.text.buildAnnotatedString {
+                        append(toolbarTitle)
+                        if (section == Section.News) addStyle(androidx.compose.ui.text.SpanStyle(
+                            color = MaterialTheme.colorScheme.primary), length - 1, length)
+                    }, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = if (section != null) FontWeight.Black else FontWeight.Bold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = spaceColor(),
-                    navigationIconContentColor = Color.White, titleContentColor = Color.White, actionIconContentColor = Color.White),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface, titleContentColor = MaterialTheme.colorScheme.onSurface, actionIconContentColor = MaterialTheme.colorScheme.onSurface),
                 navigationIcon = {
                     if (section == null) IconButton(onClick = { nav.popBackStack() }) {
                         Icon(painterResource(R.drawable.ic_back), "Назад")
@@ -296,7 +301,7 @@ private fun TabContent(
                     if (section == Section.News) {
                         app.backgroundDownload?.takeIf { it.currentOwner }?.let { download ->
                             IconButton(onClick = { nav.navigate(download.route) }) {
-                                Icon(painterResource(R.drawable.ic_offline), "Фоновая загрузка", tint = Color.White)
+                                Icon(painterResource(R.drawable.ic_offline), "Фоновая загрузка", tint = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                         IconButton(onClick = { nav.navigate("devices") }) {
@@ -342,14 +347,17 @@ private fun TabContent(
             )
         },
         bottomBar = {
-            if (section != null && !wide) AppDock(section, switch)
+            if (section != null) Column {
+                if (section == Section.News) androidx.compose.runtime.key(account?.id) {
+                    ResumeBar(app.history, account?.id ?: "guest") { nav.openPage(it) }
+                }
+                if (!wide) AppDock(section, switch)
+            }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()).background(spaceColor())
+        Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()).background(MaterialTheme.colorScheme.background)
             .padding(top = padding.calculateTopPadding(), start = padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
                 end = padding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)).consumeWindowInsets(padding)
-            .then(if (section !in listOf(Section.Forum, Section.News) && !compactReader && !editorOwnBar && !attachmentsOwnBar && route?.startsWith("quick/") != true)
-                Modifier.clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) else Modifier)
             .background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
             if (wide && section != null) AppRail(section, switch, Modifier.align(Alignment.TopStart))
             NavHost(nav, Section.News.name, Modifier.padding(start = if (wide && section != null) 96.dp else 0.dp).widthIn(max = 760.dp).fillMaxSize(),
@@ -359,7 +367,7 @@ private fun TabContent(
                 composable(Section.News.name) {
                     RemotePage(app, Site.allNews, nav, openExternal, home = {
                         HomeHeader(app.history, account?.id ?: "guest", { nav.openPage(it) },
-                            { nav.navigate("history") }, { nav.navigate("feed") }, favorites, openFavorite, switch)
+                            { nav.navigate("history") }, favorites, openFavorite, switch)
                     })
                 }
                 composable("feed") { RemotePage(app, Site.allNews, nav, openExternal) }
@@ -372,7 +380,7 @@ private fun TabContent(
                     val forumState = rememberSaveableStateHolder()
                     Column(Modifier.fillMaxSize()) {
                         ForumTabs(tab) { tab = it }
-                        Box(Modifier.fillMaxSize().background(spaceColor()).clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                             .background(MaterialTheme.colorScheme.background)) {
                             forumState.SaveableStateProvider(tab.name) {
                                 when (tab) {
@@ -567,6 +575,10 @@ private fun NavController.openNotes(topic: String, title: String) {
 }
 
 private fun NavController.openPage(key: PageKey) {
+    if (key == Site.allNews) {
+        navigate("feed") { launchSingleTop = true }
+        return
+    }
     if (key.kind == PageKind.Devices && key.url == Site.HOME + "devdb/") {
         navigate("devices") { launchSingleTop = true }
         return
@@ -768,11 +780,19 @@ private fun Catalog(
     val scope = rememberCoroutineScope()
     LazyColumn(state = list) {
         if (parent == null && history != null) {
-            item { SearchField("Найти раздел", query) { query = it } }
-            if (query.isBlank()) item {
-                ForumShortcuts(app, children, owner, openSection, openPage, history) {
-                    scope.launch { list.animateScrollToItem(2) }
+            item {
+                var searching by rememberSaveable { mutableStateOf(false) }
+                if (searching || query.isNotEmpty()) SearchField("Найти раздел", query,
+                    close = { searching = false }) { query = it }
+                else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Каталог", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { scope.launch { list.animateScrollToItem(2) } }) { Text("Все разделы") }
+                    IconButton(onClick = { searching = true }) { Icon(painterResource(R.drawable.ic_search), "Найти раздел") }
                 }
+            }
+            if (query.isBlank()) item {
+                ForumShortcuts(app, children, owner, openSection, openPage, history)
             }
             item { SectionHeading(if (query.isBlank()) "Все разделы" else "Найдено: " + visible.size) }
         }
@@ -797,8 +817,7 @@ private fun Catalog(
 @Composable
 private fun CatalogRow(title: String, description: String, leading: (@Composable () -> Unit)? = null, preview: Boolean = false, action: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)
-            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface).clickable(role = Role.Button, onClick = action)
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(role = Role.Button, onClick = action)
             .padding(horizontal = 11.dp, vertical = if (leading == null) 14.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -816,6 +835,7 @@ private fun CatalogRow(title: String, description: String, leading: (@Composable
         Icon(painterResource(R.drawable.ic_chevron_right), null,
             Modifier.padding(start = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp))
 }
 
 @Composable

@@ -40,20 +40,9 @@ internal fun ForumSectionIcon(section: ForumSection) {
 @Composable
 internal fun SectionGlyph(glyph: Int, url: String? = null) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.4f
-    val ink = when (glyph) {
-        R.drawable.category_android -> if (dark) Color(0xFF8CDB91) else Color(0xFF23723D)
-        R.drawable.category_layers, R.drawable.ic_palette, R.drawable.ic_favorites ->
-            if (dark) Color(0xFFC6AEFF) else Color(0xFF6644AF)
-        R.drawable.category_media, R.drawable.category_market, R.drawable.ic_notify ->
-            if (dark) Color(0xFFFFAC91) else Color(0xFFB04626)
-        R.drawable.category_computer, R.drawable.category_admin, R.drawable.ic_account, R.drawable.ic_note ->
-            if (dark) Color(0xFF94BFFF) else Color(0xFF305EAD)
-        R.drawable.category_phone -> colors.onSurface
-        else -> colors.primary
-    }
+    val ink = colors.primary
     val fallback = painterResource(glyph)
-    Box(Modifier.size(36.dp).background(ink.copy(alpha = if (dark) .15f else .09f), MaterialTheme.shapes.medium),
+    Box(Modifier.size(32.dp),
         contentAlignment = Alignment.Center) {
         if (url == null) Icon(fallback, null, Modifier.size(21.dp), tint = ink)
         else AsyncImage(url, null, modifier = Modifier.size(28.dp),

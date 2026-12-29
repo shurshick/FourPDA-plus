@@ -396,15 +396,15 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
         }
     }
     WritingScreen(requestClose) {
-        Row(Modifier.fillMaxWidth().background(spaceColor()).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = requestClose, enabled = !saving) {
-                Icon(painterResource(R.drawable.ic_back), "Отмена", tint = androidx.compose.ui.graphics.Color.White)
+                Icon(painterResource(R.drawable.ic_back), "Отмена", tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(if (seed.id == 0L) "Новая заметка" else "Заметка", Modifier.weight(1f), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
+            Text(if (seed.id == 0L) "Новая заметка" else "Заметка", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
             androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium,
                 colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                    disabledContainerColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .09f),
-                    disabledContentColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .78f),
+                    disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f),
+                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f),
                 ), onClick = {
                 saving = true
                 scope.launch {

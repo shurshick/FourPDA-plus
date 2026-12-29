@@ -36,20 +36,19 @@ internal enum class ForumTab(val label: String) {
 
 @Composable
 internal fun ForumTabs(selected: ForumTab, select: (ForumTab) -> Unit) {
-    val white = androidx.compose.ui.graphics.Color.White
-    val accent = spaceColor()
+    val colors = MaterialTheme.colorScheme
     val scroll = windowWidthDp() < 340 * androidx.compose.ui.platform.LocalDensity.current.fontScale
-    Row(Modifier.fillMaxWidth().background(accent).selectableGroup()
+    Row(Modifier.fillMaxWidth().background(colors.background).selectableGroup()
         .then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
         .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         for (tab in ForumTab.entries) {
             val active = tab == selected
             Box(Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { select(tab) },
                 contentAlignment = Alignment.Center) {
-                Text(tab.label, Modifier.background(if (active) white else white.copy(alpha = .12f),
-                    MaterialTheme.shapes.extraLarge).padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                    color = if (active) accent else white)
+                Text(tab.label, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                if (active) Box(Modifier.align(Alignment.BottomCenter).width(56.dp)
+                    .heightIn(min = 3.dp).background(colors.primary))
             }
         }
     }
@@ -58,25 +57,20 @@ internal fun ForumTabs(selected: ForumTab, select: (ForumTab) -> Unit) {
 @Composable
 internal fun AppDock(selected: Section, select: (Section) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val labels = windowWidthDp() / androidx.compose.ui.platform.LocalDensity.current.fontScale >= 316
-    Box(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding().padding(horizontal = 10.dp, vertical = 5.dp)) {
-        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.extraLarge, shadowElevation = 3.dp) {
-            Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                for (section in Section.entries) {
-                    val active = selected == section
-                    val showName = active && labels
-                    Destination(section, active, showName, Modifier.weight(if (showName) 2.45f else 1f), select)
-                }
+    Column(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding()) {
+        androidx.compose.material3.HorizontalDivider()
+        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 6.dp, vertical = 2.dp)) {
+            for (section in Section.entries) {
+                Destination(section, selected == section, Modifier.weight(1f), select)
             }
         }
     }
 }
 
 @Composable
-private fun Destination(section: Section, active: Boolean, label: Boolean, modifier: Modifier, select: (Section) -> Unit, rail: Boolean = false) {
+private fun Destination(section: Section, active: Boolean, modifier: Modifier, select: (Section) -> Unit, rail: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val tint = animateColorAsState(if (active) colors.primary else colors.onSurfaceVariant, label = "navigation").value
+    val tint = animateColorAsState(if (active) colors.primary else colors.onSurface, label = "navigation").value
     Box(modifier.heightIn(min = 48.dp).semantics { contentDescription = section.title }.selectable(active, role = Role.Tab) { select(section) },
         contentAlignment = Alignment.Center) {
         if (rail) {
@@ -84,13 +78,14 @@ private fun Destination(section: Section, active: Boolean, label: Boolean, modif
                 Icon(painterResource(if (active) section.selectedIcon else section.icon), null, Modifier.size(22.dp), tint = tint)
                 Text(section.title, color = tint, style = MaterialTheme.typography.labelMedium)
             }
-        } else Row(Modifier.clearAndSetSemantics {}.background(if (active) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-            MaterialTheme.shapes.large).padding(horizontal = if (label) 8.dp else 6.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(if (active) section.selectedIcon else section.icon),
-                null, Modifier.size(21.dp), tint = tint)
-            if (label) Text(section.title, maxLines = 1, style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold, color = tint)
+        } else Icon(painterResource(if (active) section.selectedIcon else section.icon),
+            null, Modifier.size(25.dp), tint = tint)
+        if (section == Section.Qms) {
+            val unread = LocalContacts.current.value.sumOf { it.unreadCount }
+            if (unread > 0) androidx.compose.material3.Badge(
+                modifier = Modifier.align(Alignment.TopCenter).padding(start = 24.dp, top = 3.dp),
+                containerColor = colors.primary, contentColor = colors.onPrimary,
+            ) { Text(unread.toString()) }
         }
     }
 }
@@ -99,7 +94,7 @@ private fun Destination(section: Section, active: Boolean, label: Boolean, modif
 internal fun AppRail(selected: Section, select: (Section) -> Unit, modifier: Modifier) {
     androidx.compose.foundation.lazy.LazyColumn(modifier.width(96.dp).selectableGroup()) {
         for (section in Section.entries) item {
-            Destination(section, section == selected, false, Modifier.fillMaxWidth(), select, rail = true)
+            Destination(section, section == selected, Modifier.fillMaxWidth(), select, rail = true)
         }
     }
 }

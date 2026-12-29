@@ -51,12 +51,12 @@ internal fun NewQmsDialog(model: PageViewModel, state: PageState, recipient: Str
         if (message.text.isEmpty() && title.text.isEmpty() && state.media.isEmpty()) close() else discard = true
     }
     WritingScreen(::back) {
-        Row(Modifier.fillMaxWidth().background(spaceColor()).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = !sending, onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Отмена", tint = androidx.compose.ui.graphics.Color.White) }
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(enabled = !sending, onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Отмена", tint = MaterialTheme.colorScheme.onSurface) }
             Initial(recipient)
             Column(Modifier.padding(horizontal = 10.dp)) {
-                Text(recipient, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Новый диалог", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White)
+                Text(recipient, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Новый диалог", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         HorizontalDivider(color = colors.outlineVariant)
@@ -118,12 +118,12 @@ internal fun WritingScreen(onBack: () -> Unit, content: @Composable ColumnScope.
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
                 val bars = WindowCompat.getInsetsController(window, view)
-                bars.isAppearanceLightStatusBars = false
+                bars.isAppearanceLightStatusBars = light
                 bars.isAppearanceLightNavigationBars = light
             }
         }
         Surface(Modifier.fillMaxSize()) {
-            Box(Modifier.wrapContentHeight(Alignment.Top).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(spaceColor()))
+            Box(Modifier.wrapContentHeight(Alignment.Top).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background))
             Column(Modifier.safeDrawingPadding().imePadding().wrapContentWidth().widthIn(max = 720.dp).fillMaxHeight()) {
                 content()
             }

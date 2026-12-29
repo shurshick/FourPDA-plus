@@ -66,8 +66,8 @@ internal fun Reader(
     val muted = colors.onSurfaceVariant.toArgb().css()
     val line = colors.outlineVariant.toArgb().css()
     val surface = colors.surfaceContainer.toArgb().css()
-    val accent = spaceColor().toArgb().css()
-    val accentInk = "#ffffff"
+    val accent = colors.primary.toArgb().css()
+    val accentInk = colors.onPrimary.toArgb().css()
     var photo by remember(key) { mutableStateOf<String?>(null) }
     photo?.let { url -> PhotoViewer(url, { photo = null }, { photo = null; onLink(url) }) }
     val reading = LocalReading.current
@@ -96,7 +96,7 @@ internal fun Reader(
         details { margin: 6px 0; padding: 6px 8px; border: 1px solid $line; border-radius: 6px }
         blockquote { margin: 6px 0; padding: 4px 8px; background: $surface; border-inline-start: 3px solid $link }
         ${if (topic) """
-        body { max-width: 74ch; padding: 6px 8px 12px; font-family: system-ui, sans-serif;
+        body { max-width: 74ch; padding: 2px 0 12px; font-family: system-ui, sans-serif;
           --post-surface: ${colors.surface.toArgb().css()}; --post-header: ${colors.surfaceContainerLow.toArgb().css()};
           --post-line: $line; --post-muted: $muted; --post-quote: $link; --post-down: ${colors.error.toArgb().css()} }
         $TOPIC_POST_STYLES
@@ -108,7 +108,7 @@ internal fun Reader(
         .qms-date { color: $muted; text-align: center; font-size: .75rem; margin: 12px auto 6px; background: $surface; padding: 3px 10px; border-radius: 12px }
         .qms-message { box-sizing: border-box; width: fit-content; max-width: 89%; min-width: min(9ch, 100%);
           align-self: flex-start; flex: none; border-radius: 17px 17px 17px 5px; padding: 8px 13px; margin: 3px 0 4px;
-          background: ${colors.surface.toArgb().css()}; line-height: 1.43 }
+          background: $surface; line-height: 1.43 }
         .qms-message header { display: flex; justify-content: space-between; align-items: baseline;
           gap: 0 12px; flex-wrap: wrap; margin-bottom: 2px; color: $muted; font-size: .72rem }
         .qms-message header small { color: inherit; font-size: inherit; white-space: nowrap }

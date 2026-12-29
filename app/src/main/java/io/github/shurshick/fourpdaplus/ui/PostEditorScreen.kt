@@ -93,7 +93,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
             model.target.nick?.takeIf { it.isNotBlank() } ?: topicTitle ?: model.target.topic?.let { "Тема №$it" }) {
             if (expand != null) IconButton(onClick = expand) { Icon(painterResource(R.drawable.ic_expand), "Развернуть редактор") }
             if (preview) {
-                TextButton(onClick = { preview = false }) { Text("Редактор", color = androidx.compose.ui.graphics.Color.White) }
+                TextButton(onClick = { preview = false }) { Text("Редактор", color = MaterialTheme.colorScheme.onSurface) }
             } else {
                 IconButton(
                     onClick = { keyboard?.hide(); preview = true },
