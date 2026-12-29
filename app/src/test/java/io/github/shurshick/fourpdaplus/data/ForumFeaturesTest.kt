@@ -11,6 +11,22 @@ import org.junit.Test
 
 class ForumFeaturesTest {
     @Test
+    fun editRequestRoundTripsAllFieldsWithOneEncoding() {
+        val fields = listOf("p" to "42", "t" to "12", "Post" to "[b]Текст + 15% & строка[/b]\n№2",
+            "post_edit_reason" to "Правка", "attachments[]" to "1", "attachments[]" to "2")
+        fun verify(input: List<Pair<String, String>>, encoding: String) {
+            val request = encodePostFields(input)
+            val decoded = (0 until request.size).map {
+                request.name(it) to java.net.URLDecoder.decode(request.encodedValue(it), encoding)
+            }
+            assertEquals(input, decoded)
+        }
+        verify(fields, "windows-1251")
+        verify(fields.map { if (it.first == "Post") "Post" to (it.second + " 🚀 É 中文") else it }, "UTF-8")
+        verify(fields + ("TopicTitle" to "Wi‑Fi"), "UTF-8")
+    }
+
+    @Test
     fun favoriteUsesSubscriptionIdAndServerSuppliedPages() {
         val url = ListingOptions(order = TopicOrder.Title).apply(favoritesUrl)
         val html = """

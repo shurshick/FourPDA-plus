@@ -257,11 +257,16 @@ internal fun postBody(
             }
         }.build()
     }
-    return FormBody.Builder(Charset.forName("windows-1251")).apply {
-        values.forEach { (name, value) ->
-            require(Charset.forName("windows-1251").newEncoder().canEncode(value))
-            add(name, value)
-        }
+    return encodePostFields(values)
+}
+
+internal fun encodePostFields(values: List<Pair<String, String>>): FormBody {
+    // All fields must share a charset, including the BBCode, title and edit reason.
+    val legacy = Charset.forName("windows-1251")
+    val encoder = legacy.newEncoder()
+    val charset = if (values.all { encoder.canEncode(it.second) }) legacy else Charsets.UTF_8
+    return FormBody.Builder(charset).apply {
+        values.forEach { (name, value) -> add(name, value) }
     }.build()
 }
 

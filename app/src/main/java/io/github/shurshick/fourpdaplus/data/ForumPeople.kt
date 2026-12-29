@@ -34,7 +34,8 @@ internal fun parseMentions(doc: Document): Page.Listing? {
     val entries = forumPostEntries(doc, ".topic_title_post", markUnread = true)
     val empty = Regex("нет (?:новых )?упоминаний|упоминаний нет|вас не упоминали|вас ещё не упоминали|нет данных для отображения",
         RegexOption.IGNORE_CASE).containsMatchIn(doc.text())
-    if (entries.isEmpty() && (rows.isNotEmpty() || !empty)) return null
+    val emptyNotice = doc.select("b").any { it.ownText().removeSuffix(".").equals("У вас тут ничего нет", ignoreCase = true) }
+    if (entries.isEmpty() && (rows.isNotEmpty() || !(empty || emptyNotice))) return null
     val pager = forumPager(doc, PageKind.Mentions) { Site.destination(it)?.kind == PageKind.Mentions }
     return Page.Listing("Упоминания", entries, pager?.next, pager, "Упоминаний пока нет")
 }

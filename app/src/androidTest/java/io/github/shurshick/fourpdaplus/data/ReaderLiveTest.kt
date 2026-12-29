@@ -47,6 +47,90 @@ class ReaderLiveTest {
     private val instrument = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrument.targetContext.applicationContext as FourPdaApp
 
+    @Test fun opensLiveMentions(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("forms") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        val mentions = (http.get(Site.mentions.url) as FetchResult.Ok).page
+        val listing = requireNotNull(parseMentions(Jsoup.parse(mentions.html, mentions.url)))
+        open(Site.mentions)
+        await(listing.entries.firstOrNull()?.title ?: "Упоминаний пока нет")
+    }
+
+    @Test fun editsOwnPostWithoutPublishing(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("forms") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        suspend fun get(url: String) = (http.get(url) as FetchResult.Ok).page
+        val home = get(forumHome.toString())
+        val doc = Jsoup.parse(home.html, home.url)
+        val mine = doc.select("a[href*=username-id]").mapNotNull { Site.link(doc.location(), it.attr("href")) }
+            .first { it.queryParameter("username-id") == account.id && it.queryParameter("act") == "search" }
+        val posts = searchForum(http, mine).entries
+        for (entry in posts.take(3)) {
+            val post = postTarget(entry.key.url) ?: continue
+            val topic = topicId(entry.key.url) ?: continue
+            val page = FourPdaParser().parse(entry.key, get(entry.key.url)) as? Page.Reader ?: continue
+            val forum = page.forum?.let { Site.link(it.url, it.url)?.queryParameter("showforum") } ?: continue
+            if (post !in page.editablePosts) continue
+            val target = ComposerTarget(PostMode.Edit, forum, topic, post)
+            if (app.drafts.get(account.id, target.draftKey) != null) continue
+            val form = PostComposer(http).load(target)
+            check(form.text.isNotBlank())
+            check(form.hidden.contains("p" to post) && form.hidden.contains("t" to topic))
+            val marker = "Local preview only"
+            val changed = form.text + "\n[b]" + marker + "[/b]"
+            suspend fun edit(expected: String): AccessibilityNodeInfo {
+                await("Действия с сообщением")
+                check(evaluateTopic("""
+                    (() => {
+                        const menu = document.querySelector('#entry$post .post-menu')
+                        if (!menu) return false
+                        menu.click()
+                        return true
+                    })()
+                """.trimIndent()) == "true")
+                click("Редактировать")
+                await("Правка сообщения")
+                return awaitMatching("edit BBCode") { isEditor(it) && it.text?.toString() == expected }
+            }
+            try {
+                open(entry.key)
+                val editor = edit(form.text)
+                check(editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                setEditorText(changed)
+                click("Предпросмотр")
+                await("Редактор")
+                withTimeout(10_000) {
+                    while (evaluateTopic("document.body?.innerText.includes('$marker')") != "true") delay(150)
+                }
+                click("Редактор")
+                click("Меню редактора")
+                click("Сохранить черновик")
+                await("Меню темы")
+                check(app.drafts.get(account.id, target.draftKey)?.body == changed)
+                edit(changed)
+                val request = postBody(form, changed, form.title, form.reason, form.signature == true,
+                    form.emoticons == true, app.contentResolver, emptyList()) as okhttp3.FormBody
+                fun encoded(field: String) = request.encodedValue((0 until request.size).single { request.name(it) == field })
+                check(encoded("p") == post && encoded("t") == topic)
+                check(listOf("UTF-8", "windows-1251").any { encoding ->
+                    java.net.URLDecoder.decode(encoded(form.textField), encoding) == changed &&
+                        (form.reasonField == null || java.net.URLDecoder.decode(encoded(form.reasonField), encoding) == form.reason)
+                })
+                check(PostComposer(http).load(target).text == form.text)
+                return@runBlocking
+            } finally {
+                if (app.drafts.get(account.id, target.draftKey)?.body == changed) {
+                    app.drafts.remove(account.id, target.draftKey)
+                }
+            }
+        }
+        error("No editable post without an existing draft")
+    }
+
     @Test fun pullsToRefreshInNewsAndLiveTopic(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("forumControls4pda") == "true")
         app.auth.restore()

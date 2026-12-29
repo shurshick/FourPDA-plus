@@ -35,6 +35,20 @@ class ForumPeopleTest {
     }
 
     @Test
+    fun mentionsAcceptForumEmptyNoticeButRejectUnknownOrBrokenPages() {
+        val key = Site.mentions
+        fun parse(html: String) = FourPdaParser().parse(key, HtmlPage(key.url, html, 100)) as? Page.Listing
+        val notice = "<div><b>У вас тут ничего нет.</b></div>"
+        val empty = requireNotNull(parse(notice))
+        assertEquals(0, empty.entries.size)
+        assertEquals("Упоминаний пока нет", empty.emptyMessage)
+        assertNull(parse("<div>Неизвестный ответ</div>"))
+        assertNull(parse("<div class='topic_title_post'>Повреждённая строка</div>" + notice))
+        assertNull(parse("<form id='auth'></form>" + notice))
+        assertNull(parse("<div class='errorwrap'>Ошибка</div>" + notice))
+    }
+
+    @Test
     fun reputationPagerKeepsTheMemberAndDirection() {
         val key = reputationPage("22", outgoing = true)
         val html = """
