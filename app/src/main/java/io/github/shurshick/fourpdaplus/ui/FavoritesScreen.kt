@@ -81,7 +81,11 @@ internal data class FavoritesState(
     val updating: Boolean = false,
     val failure: LoadFailure? = null,
     val options: ListingOptions = ListingOptions(),
+    val displayed: List<Favorite> = items,
 )
+
+private fun List<Favorite>.ordered(options: ListingOptions) =
+    if (options.unreadFirst) sortedByDescending { it.entry.unread } else this
 
 internal class FavoritesModel(
     private val repository: FavoritesRepository,
@@ -92,7 +96,6 @@ internal class FavoritesModel(
     val state = mutable.asStateFlow()
 
     private var opened = false
-    private var extended = false
     private var retryLoad: (() -> Unit)? = null
 
     fun retry() = retryLoad?.invoke() ?: refresh()
@@ -103,10 +106,9 @@ internal class FavoritesModel(
 
     suspend fun preview(): List<Favorite> = if (state.value.loaded) state.value.items else savedList()?.second?.items.orEmpty()
 
-    fun open() {
+    fun open(refreshOnReturn: Boolean = true) {
         if (opened) {
-            // Keep additional pages and the scroll anchor when returning from a topic.
-            if (extended || state.value.failure != null) return
+            if (!refreshOnReturn || state.value.failure != null) return
             load(state.value.options, append = false, background = true)
             return
         }
@@ -130,6 +132,9 @@ internal class FavoritesModel(
         viewModelScope.launch {
             val ok = try {
                 repository.change(action)
+                if (!state.value.loaded) {
+                    try { cache.clear(owner) } catch (_: SQLiteException) { }
+                }
                 true
             } catch (error: FavoritesFailure) {
                 mutable.update { it.copy(failure = error.failure) }
@@ -137,10 +142,7 @@ internal class FavoritesModel(
             } finally {
                 mutable.update { it.copy(updating = false) }
             }
-            if (ok) {
-                try { cache.clear(owner) } catch (_: SQLiteException) { }
-                if (state.value.loaded) refresh()
-            }
+            if (ok && state.value.loaded) refresh()
             finish(ok)
         }
     }
@@ -150,15 +152,18 @@ internal class FavoritesModel(
         if (old.loading || old.updating) return
         if (append && old.next == null) return
         retryLoad = null
-        mutable.value = old.copy(loading = true, background = background, failure = null)
+        mutable.value = old.copy(loading = true, background = background || restore, failure = null)
         viewModelScope.launch {
             val saved = if (restore) savedList() else null
             val options = saved?.first ?: requested
             if (saved != null) mutable.update {
                 it.copy(background = true, loaded = true, cached = true, items = saved.second.items,
-                    options = options, next = saved.second.next)
+                    options = options, next = saved.second.next, displayed = saved.second.items.ordered(options))
             }
             try {
+                val previous = state.value
+                val automatic = background || saved != null
+                val keep = if (automatic || append) previous.displayed.mapIndexed { i, item -> item.id to i }.toMap() else emptyMap()
                 val seenUrls = mutableSetOf<HttpUrl>()
                 val records = if (append) old.items.associateByTo(linkedMapOf(), Favorite::id) else linkedMapOf()
                 var next: HttpUrl? = if (append) old.next else options.apply(favoritesUrl)
@@ -166,16 +171,20 @@ internal class FavoritesModel(
                     val page = repository.load(next)
                     val before = records.size
                     page.items.forEach { records[it.id] = it }
-                    next = page.next?.takeUnless { it in seenUrls || (append && records.size == before) }
-                    extended = append
+                    next = page.next?.takeUnless { it in seenUrls || (before > 0 && records.size == before) }
+                    val more = next != null && seenUrls.size < 80 &&
+                        (all || options.loadAll || (automatic && records.size < keep.size))
+                    // Never replace a complete cached list with a partial refresh.
+                    if (more && previous.loaded && !append) continue
+                    val items = records.values.toList()
+                    val ordered = items.ordered(options)
+                    // Update badges and links immediately, without moving a row under the user's finger.
+                    val displayed = if (keep.isEmpty()) ordered else ordered.sortedBy { keep[it.id] ?: Int.MAX_VALUE }
                     mutable.value = state.value.copy(
-                        items = records.values.toList(),
-                        next = next,
-                        loaded = true,
-                        cached = false,
-                        options = options,
+                        items = items, displayed = displayed, next = next, loaded = true,
+                        cached = false, options = options,
                     )
-                    if (!all) break
+                    if (!more) break
                 }
                 val result = state.value
                 if (result.loaded && !result.cached) {
@@ -187,7 +196,7 @@ internal class FavoritesModel(
                     } catch (_: SQLiteException) { }
                 }
             } catch (error: FavoritesFailure) {
-                retryLoad = { load(options, append, all) }
+                retryLoad = { load(options, append, all, background = background || saved != null) }
                 mutable.update { it.copy(failure = error.failure) }
             } finally {
                 mutable.update { it.copy(loading = false) }
@@ -217,7 +226,8 @@ internal fun FavoritesScreen(
         }
         return
     }
-    LaunchedEffect(model) { model.open() }
+    val refreshOnReturn = LocalReading.current.refreshFavorites
+    LaunchedEffect(model) { model.open(refreshOnReturn) }
     val state by model.state.collectAsStateWithLifecycle()
     var filterText by rememberSaveable(model) { mutableStateOf("") }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
@@ -231,7 +241,7 @@ internal fun FavoritesScreen(
             Failure(error, state.cached, model::retry) { openExternal(favoritesUrl.toString()) }
         }
         PullToRefreshBox(
-            isRefreshing = state.updating || (state.loading && !state.background), onRefresh = { model.refresh() },
+            isRefreshing = state.updating || (state.loading && (!state.loaded || !state.background)), onRefresh = { model.refresh() },
             modifier = Modifier.fillMaxSize().semantics {
                 customActions = listOf(CustomAccessibilityAction("Обновить") { model.refresh(); true })
             },
@@ -250,8 +260,7 @@ internal fun FavoritesScreen(
                         }
                     }
                 }
-                val filtered = state.items.filter { it.entry.matchesFilter(filterText) && (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
-                val ordered = if (state.options.unreadFirst) filtered.sortedByDescending { it.entry.unread } else filtered
+                val ordered = state.displayed.filter { it.entry.matchesFilter(filterText) && (!unreadOnly || it.entry.unread) && (!pinnedOnly || it.pinned) }
                 if (state.loaded && ordered.isEmpty() && !state.loading) {
                     item {
                         Text(
@@ -302,7 +311,7 @@ internal fun FavoritesScreen(
             }
         }
     }
-    if (showOptions) ListingOptionsDialog(state.options, { showOptions = false }) {
+    if (showOptions) ListingOptionsDialog(state.options, { showOptions = false }, favorites = true) {
         showOptions = false
         model.refresh(it)
     }
@@ -356,7 +365,7 @@ internal fun SubscriptionDialog(title: String, current: Subscription?, close: ()
 }
 
 @Composable
-internal fun ListingOptionsDialog(initial: ListingOptions, close: () -> Unit, apply: (ListingOptions) -> Unit) {
+internal fun ListingOptionsDialog(initial: ListingOptions, close: () -> Unit, favorites: Boolean = false, apply: (ListingOptions) -> Unit) {
     var options by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = close,
@@ -376,6 +385,8 @@ internal fun ListingOptionsDialog(initial: ListingOptions, close: () -> Unit, ap
                     { Text("По возрастанию") })
                 FilterChip(options.unreadFirst, { options = options.copy(unreadFirst = !options.unreadFirst) },
                     { Text("Непрочитанные сверху") })
+                if (favorites) FilterChip(options.loadAll, { options = options.copy(loadAll = !options.loadAll) },
+                    { Text("Загружать все страницы") })
             }
         },
         confirmButton = { TextButton(onClick = { apply(options) }) { Text("Применить") } },

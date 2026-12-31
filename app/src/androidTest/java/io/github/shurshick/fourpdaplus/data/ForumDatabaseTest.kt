@@ -15,6 +15,49 @@ import org.junit.Test
 
 class ForumDatabaseTest {
     @Test
+    fun cachedFavoriteStaysUnderFingerAndPartialRefreshDoesNotReplaceSnapshot(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, PublicDatabase::class.java).build()
+        try {
+            var reverse = false
+            var fail = false
+            val repository = FavoritesRepository({ url ->
+                val second = "st=20" in url
+                val id = if (second == reverse) 71 else 72
+                val html = """<div data-item-fid="$id"><a href="?showtopic=$id">Тема $id $reverse</a></div>""" +
+                    if (second) "" else """<a href="?act=fav&amp;type=topics&amp;st=20">Дальше</a>"""
+                if (second && fail) FetchResult.Failed(LoadFailure(FailureReason.Timeout, 1))
+                else FetchResult.Ok(HtmlPage(url, html, 1))
+            }, { true })
+            fun model() = FavoritesModel(repository, db.favorites(), "test")
+            suspend fun FavoritesModel.after(action: FavoritesModel.() -> Unit): List<String> {
+                withContext(Dispatchers.Main) { action() }
+                return withTimeout(15_000) { state.first { !it.loading } }.displayed.map { it.id }
+            }
+            val initial = listOf("71", "72")
+            assertEquals(initial, model().after { refresh(ListingOptions(loadAll = true)) })
+            val snapshot = requireNotNull(db.favorites().get("test"))
+            assertEquals(true, parseFavoriteSnapshot(snapshot).first.loadAll)
+            reverse = true
+            fail = true
+            val restored = model()
+            assertEquals(initial, restored.after { open() })
+            assertEquals(FailureReason.Timeout, restored.state.value.failure?.reason)
+            assertEquals(snapshot, db.favorites().get("test"))
+            fail = false
+            assertEquals(initial, restored.after { retry() })
+            assertEquals("Тема 71 true", restored.state.value.displayed.first().entry.title)
+            assertEquals(initial.reversed(), model().after { open() })
+            assertEquals(initial.reversed(), restored.after { refresh() })
+            reverse = false
+            assertEquals(initial.reversed(), restored.after { open(refreshOnReturn = true) })
+            assertEquals(initial, restored.state.value.items.map { it.id })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun retryKeepsEarlierFavoritesAndReturnKeepsNextPage(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, PublicDatabase::class.java).build()
@@ -37,7 +80,7 @@ class ForumDatabaseTest {
             assertEquals(FailureReason.Timeout, settled().failure?.reason)
             withContext(Dispatchers.Main) { model.retry() }
             assertEquals(listOf("71", "72"), settled().items.map { it.id })
-            withContext(Dispatchers.Main) { model.open() }
+            withContext(Dispatchers.Main) { model.open(refreshOnReturn = false) }
             assertEquals(2, settled().items.size)
             assertEquals(3, requests)
         } finally {

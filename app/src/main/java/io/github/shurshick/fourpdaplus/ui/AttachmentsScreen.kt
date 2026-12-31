@@ -118,6 +118,20 @@ internal fun AttachmentsScreen(
             }
         }
     }
+    val confirmDownload = LocalReading.current.confirmDownload
+    var pending by remember(model) { mutableStateOf<Attachment?>(null) }
+    pending?.let { file ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Скачать вложение?") },
+            text = { Text(listOf(file.name, file.size).filter(String::isNotBlank).joinToString("\n"),
+                Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(enabled = !state.busy, onClick = { pending = null; download(file) }) { Text("Скачать") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Отмена") } },
+        )
+    }
     val open: (SavedDownload) -> Unit = { saved ->
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, saved.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
@@ -168,7 +182,9 @@ internal fun AttachmentsScreen(
                         }
                     }
                     if (transfer?.file != file) {
-                        androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, enabled = !state.busy, onClick = { download(file) }) { Text("Скачать") }
+                        androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, enabled = !state.busy, onClick = {
+                            if (confirmDownload) pending = file else download(file)
+                        }) { Text("Скачать") }
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))

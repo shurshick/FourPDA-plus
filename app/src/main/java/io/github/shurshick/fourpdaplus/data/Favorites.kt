@@ -38,6 +38,7 @@ internal data class ListingOptions(
     val days: Int = 100,
     val filter: TopicFilter = TopicFilter.All,
     val unreadFirst: Boolean = false,
+    val loadAll: Boolean = false,
 ) {
     fun apply(url: HttpUrl): HttpUrl = url.newBuilder()
         .setQueryParameter("sort_key", order.wire)
@@ -109,7 +110,7 @@ internal fun parseFavorites(page: HtmlPage): FavoritesPage? {
         if (rows.isNotEmpty() || doc.selectFirst("form#auth, .errorwrap, .error-message") != null) return null
         val knownEmpty = Regex("""нет (?:избранных тем|тем|подписок)|не найдено (?:ни одной темы|тем|подписок)|нет ни одной темы|список избранного пуст|нет данных для отображения""")
             .containsMatchIn(doc.text().lowercase())
-        if (!knownEmpty && doc.selectFirst("form:has([name=selectedtids]):has([name=tact])") == null) return null
+        if (!knownEmpty) return null
     }
     val offset = current.queryParameter("st")?.toIntOrNull() ?: 0
     val next = doc.select(".pagination a[href], a[rel=next], .pagelink a, .pagelinklast a, a[href*=st=]")

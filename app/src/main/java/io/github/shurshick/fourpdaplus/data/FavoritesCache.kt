@@ -35,7 +35,7 @@ internal fun favoriteSnapshot(owner: String, options: ListingOptions, page: Favo
     }
     val data = JSONObject().put("items", entries).put("next", page.next?.toString()).put("order", options.order.wire)
         .put("filter", options.filter.wire).put("days", options.days).put("ascending", options.ascending)
-        .put("unread", options.unreadFirst)
+        .put("unread", options.unreadFirst).put("loadAll", options.loadAll)
     return FavoriteSnapshot(owner, data.toString())
 }
 
@@ -47,6 +47,7 @@ internal fun parseFavoriteSnapshot(snapshot: FavoriteSnapshot): Pair<ListingOpti
         data.optInt("days", 100),
         TopicFilter.entries.firstOrNull { it.wire == data.optString("filter") } ?: TopicFilter.All,
         data.optBoolean("unread"),
+        data.optBoolean("loadAll"),
     )
     val entries = data.getJSONArray("items")
     val items = (0 until entries.length()).mapNotNull { index ->

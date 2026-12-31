@@ -26,6 +26,7 @@ import io.github.shurshick.fourpdaplus.MainActivity
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import io.github.shurshick.fourpdaplus.preferences
+import io.github.shurshick.fourpdaplus.ui.readingSettings
 import io.github.shurshick.fourpdaplus.ui.ThemeChoice
 import io.github.shurshick.fourpdaplus.ui.FavoriteOpening
 import io.github.shurshick.fourpdaplus.ui.favoriteOpening
@@ -90,6 +91,7 @@ class ReaderLiveTest {
         click("Написать комментарий")
         check(awaitMatching("comment input", ::isEditor).performAction(AccessibilityNodeInfo.ACTION_CLICK))
         setEditorText("Только локальная проверка")
+        check(app.readingSettings().first().confirmComment) { "Live test requires comment confirmation" }
         click("Опубликовать")
         await("Опубликовать на 4PDA?")
         click("Отмена")

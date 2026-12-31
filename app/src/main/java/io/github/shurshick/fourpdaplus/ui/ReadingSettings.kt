@@ -54,6 +54,9 @@ internal data class Reading(
     val subsections: Boolean = true,
     val feedImages: Boolean = true,
     val comments: Boolean = true,
+    val refreshFavorites: Boolean = true,
+    val confirmComment: Boolean = true,
+    val confirmDownload: Boolean = false,
     val confirmPost: Boolean = true,
     val confirmChat: Boolean = false,
 
@@ -70,6 +73,9 @@ private val forumImages = booleanPreferencesKey("reading.forumImages")
 private val subsections = booleanPreferencesKey("reading.subsections")
 private val feedImages = booleanPreferencesKey("reading.feedImages")
 private val comments = booleanPreferencesKey("reading.comments")
+private val refreshFavorites = booleanPreferencesKey("reading.refreshFavorites")
+private val confirmComment = booleanPreferencesKey("reading.confirmComment")
+private val confirmDownload = booleanPreferencesKey("reading.confirmDownload")
 private val confirmPost = booleanPreferencesKey("reading.confirmPost")
 private val confirmChat = booleanPreferencesKey("reading.confirmChat")
 private val zoom = intPreferencesKey("reading.zoom")
@@ -97,6 +103,9 @@ internal fun android.content.Context.readingSettings() = preferences.data.map {
         subsections = it[subsections] ?: true,
         feedImages = it[feedImages] ?: true,
         comments = it[comments] ?: true,
+        refreshFavorites = it[refreshFavorites] ?: true,
+        confirmComment = it[confirmComment] ?: true,
+        confirmDownload = it[confirmDownload] ?: false,
         confirmPost = it[confirmPost] ?: true,
         confirmChat = it[confirmChat] ?: false,
     )
@@ -170,6 +179,9 @@ internal fun ReadingSettings() {
         item { Option("Подразделы в каталоге", current.subsections) { value -> change { it[subsections] = value } } }
         item { Option("Миниатюры новостей", current.feedImages) { value -> change { it[feedImages] = value } } }
         item { Option("Показывать комментарии к статьям", current.comments) { value -> change { it[comments] = value } } }
+        item { Option("Обновлять избранное при возврате", current.refreshFavorites) { value -> change { it[refreshFavorites] = value } } }
+        item { Option("Подтверждать скачивание вложений", current.confirmDownload) { value -> change { it[confirmDownload] = value } } }
+        item { Option("Подтверждать публикацию комментария", current.confirmComment) { value -> change { it[confirmComment] = value } } }
         item { Option("Подтверждать отправку на форум", current.confirmPost) { value -> change { it[confirmPost] = value } } }
         item { Option("Подтверждать ответ в QMS", current.confirmChat) { value -> change { it[confirmChat] = value } } }
         item { Option("Листать темы и статьи кнопками громкости", current.volumeScroll) { value ->
@@ -186,7 +198,8 @@ internal fun ReadingSettings() {
                 it.remove(subsections)
                 it.remove(feedImages)
                 it.remove(comments)
-                it.remove(confirmPost)
+                it.remove(refreshFavorites)
+                it.remove(confirmComment); it.remove(confirmDownload); it.remove(confirmPost)
                 it.remove(confirmChat)
             }
         }) { Text("Сбросить настройки чтения") } }

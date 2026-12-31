@@ -34,6 +34,7 @@ internal data class CommunityEditor(
 
 @Composable
 internal fun CommunityDialog(edit: CommunityEditor, model: PageViewModel) {
+    val confirmComment = LocalReading.current.confirmComment
     val profile = edit.kind == CommunityKind.Profile
     val like = edit.kind == CommunityKind.Like
     val close = { model.changeCommunity(null) }
@@ -106,7 +107,10 @@ internal fun CommunityDialog(edit: CommunityEditor, model: PageViewModel) {
                 Spacer(Modifier.height(8.dp))
                 if (profile && edit.profile == null) {
                     if (!edit.busy) TextButton(onClick = model::loadProfile) { Text("Повторить") }
-                } else Button(onClick = { model.changeCommunity(edit.copy(confirm = true, error = null)) },
+                } else Button(onClick = {
+                    model.changeCommunity(edit.copy(confirm = true, error = null))
+                    if (edit.kind == CommunityKind.Comment && !confirmComment) model.submitCommunity()
+                },
                     enabled = edit.valid && !edit.busy, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
                     Text(verb)
                 }

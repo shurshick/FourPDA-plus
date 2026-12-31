@@ -72,6 +72,8 @@ class ForumFeaturesTest {
         assertTrue(saved.last?.url?.contains("getlastpost") == true)
         assertEquals("20", page.next?.queryParameter("st"))
         assertEquals("title", page.next?.queryParameter("sort_key"))
+        assertNull(parseFavorites(HtmlPage(url.toString(), """<form><input name="selectedtids"><input name="tact"></form>""", 0)))
+        assertEquals(emptyList<Favorite>(), parseFavorites(HtmlPage(url.toString(), "Список избранного пуст", 0))?.items)
         assertNull(parseFavorites(HtmlPage(url.toString(), """<form id="auth"><input name="login"></form>""", 0)))
     }
 
