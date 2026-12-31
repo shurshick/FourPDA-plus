@@ -153,7 +153,9 @@ internal fun Reader(
     var generation by remember(key) { mutableIntStateOf(0) }
     var failed by remember(key) { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box(modifier) {
-        androidx.compose.runtime.key(generation) {
+        // WebView keeps painting the previous HTML until the next frame commits.
+        // Replace it on palette changes only, keeping the saved scroll offset above.
+        androidx.compose.runtime.key(generation, background) {
             var visible by remember(document) { mutableStateOf(false) }
             var slow by remember(document) { mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(document, visible) {

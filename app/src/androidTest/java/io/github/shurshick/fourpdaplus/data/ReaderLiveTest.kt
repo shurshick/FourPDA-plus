@@ -447,9 +447,9 @@ class ReaderLiveTest {
         val previous = app.preferences.themeChoice().first()
         try {
             for ((choice, header) in listOf(
-                ThemeChoice.Light to 0xFFE6F0F1.toInt(),
-                ThemeChoice.Dark to 0xFF1D3039.toInt(),
-                ThemeChoice.Amoled to 0xFF14242B.toInt(),
+                ThemeChoice.Light to 0xFFFFFFFF.toInt(),
+                ThemeChoice.Dark to 0xFF14161B.toInt(),
+                ThemeChoice.Amoled to 0xFF000000.toInt(),
             )) {
                 app.preferences.writeTheme(choice)
                 open(topic)
@@ -464,16 +464,29 @@ class ReaderLiveTest {
     }
 
     private suspend fun captureTopicTheme(choice: ThemeChoice, header: Int) {
+        val expected = "rgb(${android.graphics.Color.red(header)}, ${android.graphics.Color.green(header)}, ${android.graphics.Color.blue(header)})"
         withTimeout(10_000) {
             while (true) {
+                val color = evaluateTopic("document.querySelector('.post-header') && getComputedStyle(document.querySelector('.post-header')).backgroundColor")
+                    .removeSurrounding("\"")
+                if (color != expected) {
+                    delay(200)
+                    continue
+                }
                 val bitmap = instrument.uiAutomation.takeScreenshot()
                 try {
                     val left = bitmap.width / 5
                     val right = bitmap.width * 4 / 5
-                    val visibleHeader = (bitmap.height / 8 until bitmap.height * 4 / 5 step 5).any { y ->
-                        (left..right step 35).all { x -> bitmap.getPixel(x, y) == header }
+                    var pixels = 0
+                    var matching = 0
+                    for (y in bitmap.height / 4 until bitmap.height * 3 / 4 step 8) {
+                        for (x in left until right step 8) {
+                            pixels++
+                            if (bitmap.getPixel(x, y) == header) matching++
+                        }
                     }
-                    if (visibleHeader) {
+                    // A single matching row could be the toolbar while the old WebView was still visible.
+                    if (matching in pixels / 3 until pixels * 99 / 100) {
                         File(app.cacheDir, "topic-${choice.name.lowercase()}.png").outputStream().use { stream ->
                             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
                         }
