@@ -111,16 +111,7 @@ internal class FavoritesModel(
             return
         }
         opened = true
-        mutable.update { it.copy(loading = true) }
-        viewModelScope.launch {
-            val saved = savedList()
-            mutable.update {
-                if (saved == null) it.copy(loading = false)
-                else it.copy(loading = false, loaded = true, cached = true, items = saved.second.items,
-                    options = saved.first, next = saved.second.next)
-            }
-            load(state.value.options, append = false, background = saved != null)
-        }
+        load(state.value.options, append = false, restore = true)
     }
 
     suspend fun topic(id: String): Favorite? = repository.topic(id)
@@ -154,17 +145,23 @@ internal class FavoritesModel(
         }
     }
 
-    private fun load(options: ListingOptions, append: Boolean, all: Boolean = false, background: Boolean = false) {
+    private fun load(requested: ListingOptions, append: Boolean, all: Boolean = false, background: Boolean = false, restore: Boolean = false) {
         val old = state.value
         if (old.loading || old.updating) return
-        val initial = if (append) old.next ?: return else options.apply(favoritesUrl)
+        if (append && old.next == null) return
         retryLoad = null
         mutable.value = old.copy(loading = true, background = background, failure = null)
         viewModelScope.launch {
+            val saved = if (restore) savedList() else null
+            val options = saved?.first ?: requested
+            if (saved != null) mutable.update {
+                it.copy(background = true, loaded = true, cached = true, items = saved.second.items,
+                    options = options, next = saved.second.next)
+            }
             try {
                 val seenUrls = mutableSetOf<HttpUrl>()
                 val records = if (append) old.items.associateByTo(linkedMapOf(), Favorite::id) else linkedMapOf()
-                var next: HttpUrl? = initial
+                var next: HttpUrl? = if (append) old.next else options.apply(favoritesUrl)
                 while (next != null && seenUrls.size < 80 && seenUrls.add(next)) {
                     val page = repository.load(next)
                     val before = records.size
