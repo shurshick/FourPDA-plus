@@ -77,6 +77,11 @@ sealed interface Page {
         val editablePosts: Set<String> = emptySet(),
         val signaturePosts: Set<String> = emptySet(),
         val comments: Int = 0,
+        val canComment: Boolean = false,
+        val articleLikes: Int? = null,
+        val canLike: Boolean = false,
+        val replies: Map<String, String> = emptyMap(),
+        val likeTargets: Set<String> = emptySet(),
         val authors: Map<String, String> = emptyMap(),
         val votable: Set<String> = emptySet(),
         val reputationActions: List<ReputationAction> = emptyList(),
@@ -165,7 +170,21 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
         body.select("h1, form, button, iframe").remove()
         val comments = doc.selectFirst(".comment-box .comment-list")
         body.select(".comment-list, .article-meta-comment").remove()
+        val article = articleNumber(doc.location())
+        val allowed = viewer != null && article != null && doc.commentForm(article) != null
+        val ratings = if (viewer != null && article != null) doc.newsRatings(article) else emptyMap()
+        val replies = mutableMapOf<String, String>()
+        val likes = mutableSetOf<String>()
         val rows = comments?.select("li > div[id^=comment-]").orEmpty()
+        ratings["0"]?.let { rating ->
+            val actions = body.appendElement("div").addClass("news-actions")
+            val label = "Нравится · ${rating.count}"
+            val base = Site.link(doc.location(), doc.location())
+            if (rating.allowed && base != null) {
+                likes.add("0")
+                actions.appendElement("a").attr("href", base.newBuilder().setQueryParameter("fp_like", "0").build().toString()).text(label)
+            } else actions.appendElement("small").text(label)
+        }
         if (comments != null && comments.hasText()) {
             val section = body.appendElement("section").attr("id", "comments")
             section.appendElement("h2").text("Комментарии")
@@ -183,10 +202,29 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
                 if (parent != null) header.appendText(" → $parent")
                 header.appendElement("small").text(row.select(".date").text())
                 item.appendChild(text.clone())
+                val id = row.id().removePrefix("comment-")
+                if (!id.matches(Regex("[1-9][0-9]{0,17}"))) continue
+                val actions = item.appendElement("div").addClass("news-actions")
+                val base = Site.link(doc.location(), doc.location()) ?: continue
+                fun button(parameter: String, label: String) {
+                    actions.appendElement("a").attr("href", base.newBuilder().setQueryParameter(parameter, id).build().toString()).text(label)
+                }
+                if (allowed && row.selectFirst("[data-comment=$id][data-callfn=commentform_move]") != null) {
+                    replies[id] = author
+                    button("fp_reply", "Ответить")
+                }
+                ratings[id]?.let { rating ->
+                    if (rating.allowed) {
+                        likes.add(id)
+                        button("fp_like", "Нравится · ${rating.count}")
+                    } else actions.appendElement("small").text("Нравится · ${rating.count}")
+                }
             }
         }
         body.select("img[src]").attr("loading","lazy")
-        return Page.Reader(title, cleanPageHtml(body.html(), doc.location()), comments = rows.size)
+        return Page.Reader(title, cleanPageHtml(body.html(), doc.location()), comments = rows.size,
+            canComment = allowed, replies = replies, likeTargets = likes,
+            articleLikes = ratings["0"]?.count, canLike = ratings["0"]?.allowed == true)
     }
 
     private fun topics(doc: Document): Page.Listing? {

@@ -188,6 +188,34 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
         }
     }
 
+    // A redirect or a successful transport alone never confirms a write. Callers read back the affected object.
+    internal suspend fun sendChange(target: HttpUrl, source: HttpUrl, body: RequestBody? = null): Boolean {
+        if (!Site.allowed(target) || !Site.allowed(source)) return false
+        val allowed = when (target.encodedPath) {
+            "/pages/karma" -> body == null && target.queryParameter("v") == "1"
+            "/wp-comments-post.php" -> body != null
+            forumHome.encodedPath -> if (body != null) target.queryParameter("showuser") != null
+                else target.queryParameter("act") == "attach" && target.queryParameter("code") == "attach_upload_remove"
+            else -> false
+        }
+        if (!allowed) return false
+        val request = Request.Builder().url(target).header("Referer", source.toString())
+            .header("Cache-Control", "no-store").apply {
+                if (body != null) post(body).header("Origin", Site.HOME.removeSuffix("/"))
+            }.build()
+        // Some changes are GET requests. Even a 503 with Retry-After: 0 must not replay them.
+        val sent = java.util.concurrent.atomic.AtomicBoolean()
+        val once = client.newBuilder().retryOnConnectionFailure(false).followRedirects(false)
+            .addNetworkInterceptor { chain ->
+                if (!sent.compareAndSet(false, true)) throw IOException("Change already attempted")
+                chain.proceed(chain.request())
+            }.build()
+        return exchange(request, once, { false }, allowPlain = true, change = true) { response, _ ->
+            response.isSuccessful || (body != null && response.code in listOf(301, 302, 303) &&
+                response.header("Location")?.let(target::resolve)?.let(Site::allowed) == true)
+        }
+    }
+
     suspend fun submit(url: String, body: RequestBody, referer: String): FetchResult {
         val target = url.toHttpUrl()
         if (!Site.allowed(target) || target.encodedPath != forumHome.encodedPath) {
@@ -220,6 +248,7 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
         transport: OkHttpClient,
         failed: (LoadFailure) -> T,
         allowPlain: Boolean = false,
+        change: Boolean = false,
         decode: (Response, () -> Long) -> T,
     ): T = suspendCancellableCoroutine { continuation ->
         val started = System.nanoTime()
@@ -250,6 +279,7 @@ internal class SiteHttp(private val client: OkHttpClient = pageClient(siteConnec
                                 FailureReason.Challenge
                             response.code == 403 -> FailureReason.Forbidden
                             !response.isSuccessful -> FailureReason.Http
+                            change -> null
                             allowPlain && response.body.contentType()?.subtype == "plain" -> null
                             response.body.contentType()?.subtype !in setOf("html", "xhtml+xml") ->
                                 FailureReason.Unexpected

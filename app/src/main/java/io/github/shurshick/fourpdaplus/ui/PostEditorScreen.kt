@@ -70,8 +70,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
     val confirmPost = LocalReading.current.confirmPost
     var confirm by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var currentFiles by remember(model) { mutableStateOf(false) }
-    if (currentFiles) CurrentFilesDialog(model) { currentFiles = false }
+    if (state.filePanel) CurrentFilesDialog(model, state)
     val keyboard = LocalSoftwareKeyboardController.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), model::selectFiles)
     val goBack = {
@@ -109,7 +108,7 @@ internal fun PostEditorScreen(model: EditorModel, back: () -> Unit, expand: (() 
                     TopicOverflow(false, menu, { menu = it }, enabled = state.editable && !state.busy,
                         description = "Меню редактора") {
                         if (model.target.mode == PostMode.Edit && state.form != null) {
-                            MenuAction("Файлы сообщения", { menu = false }) { currentFiles = true }
+                            MenuAction("Файлы сообщения", { menu = false }) { model.loadFiles() }
                         }
                         MenuAction("Сохранить черновик", { menu = false }) { model.saveAndLeave(back) }
                         state.signature?.let { checked ->
@@ -298,33 +297,41 @@ internal fun FileRow(file: io.github.shurshick.fourpdaplus.data.PostFile?, remov
 }
 
 @Composable
-private fun CurrentFilesDialog(model: EditorModel, close: () -> Unit) {
-    var loading by remember { mutableStateOf(true) }
-    var files by remember { mutableStateOf<List<io.github.shurshick.fourpdaplus.data.PublishedFile>?>(null) }
-    LaunchedEffect(model) {
-        files = model.currentFiles()
-        loading = false
+private fun CurrentFilesDialog(model: EditorModel, state: EditorState) {
+    var pending by remember { mutableStateOf<io.github.shurshick.fourpdaplus.data.PublishedFile?>(null) }
+    val file = pending
+    if (file != null) {
+        AlertDialog(onDismissRequest = { pending = null },
+            title = { Text("Удалить файл с 4PDA?") },
+            text = { Text("«${file.name}» исчезнет из опубликованного сообщения сразу. Ссылки BBCode на него будут убраны из черновика. Отмена правки файл не восстановит.") },
+            confirmButton = { TextButton(onClick = { pending = null; model.loadFiles(file) }) {
+                Text("Удалить", color = MaterialTheme.colorScheme.error)
+            } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Отмена") } })
+        return
     }
     AlertDialog(
-        onDismissRequest = close,
+        onDismissRequest = model::closeFiles,
         title = { Text("Файлы сообщения") },
         text = {
             when {
-                loading -> LinearProgressIndicator()
-                files == null -> Text("Не удалось загрузить список файлов")
-                files.isNullOrEmpty() -> Text("4PDA не вернул доступных вложений")
+                state.changingFiles -> LinearProgressIndicator()
+                state.fileError != null -> Text(state.fileError)
+                state.published.isNullOrEmpty() -> Text("Нет опубликованных вложений")
                 else -> androidx.compose.foundation.lazy.LazyColumn {
-                    for (file in files.orEmpty()) item(key = file.id) {
-                        Text(file.name, style = MaterialTheme.typography.titleSmall)
-                        Row {
-                            TextButton(onClick = { model.insertFile(file.bbCode(false)); close() }) { Text("Вставить") }
-                            TextButton(onClick = { model.insertFile(file.bbCode(true)); close() }) { Text("Под спойлер") }
+                    for (attachment in state.published) item(key = attachment.id) {
+                        Text(attachment.name, style = MaterialTheme.typography.titleSmall)
+                        androidx.compose.foundation.layout.FlowRow {
+                            TextButton(onClick = { model.insertFile(attachment.bbCode(false)); model.closeFiles() }) { Text("Вставить") }
+                            TextButton(onClick = { model.insertFile(attachment.bbCode(true)); model.closeFiles() }) { Text("Под спойлер") }
+                            TextButton(onClick = { pending = attachment }) { Text("Удалить…", color = MaterialTheme.colorScheme.error) }
                         }
                         HorizontalDivider()
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        dismissButton = { if (state.fileError != null) TextButton(onClick = { model.loadFiles() }) { Text("Обновить") } },
+        confirmButton = { TextButton(enabled = !state.changingFiles, onClick = model::closeFiles) { Text("Закрыть") } },
     )
 }

@@ -134,7 +134,9 @@ internal fun Reader(
         .spec b { font-weight:550 }
         .news-comment, .user-review { padding:10px 0; border-top:1px solid $line }
         .news-comment header { font-size:.9rem; margin-bottom:5px }
-        .news-comment small { float:right }
+        .news-comment header small { float:right }
+        .news-actions { display:flex; flex-wrap:wrap; align-items:center; gap:16px; font-size:.88rem }
+        .news-actions a { display:inline-block; padding:10px 0; font-weight:550; text-decoration:none }
         .comment-reply { margin-left:12px; padding-left:10px; border-left:2px solid $line }
         ${if (!reading.comments) "#comments {display:none}" else ""}
         html { font-size: ${reading.zoom}% }

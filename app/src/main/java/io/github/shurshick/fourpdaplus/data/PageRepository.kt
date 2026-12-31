@@ -79,6 +79,8 @@ internal class PageRepository(
     private val owner: String = "guest",
     private val authorized: () -> Boolean = { false },
 ) {
+    val community = Community(http, owner, authorized)
+
     suspend fun cached(key: PageKey): RestoredPage? = withContext(Dispatchers.Default) {
         if (key.privatePage()) return@withContext null
         val openedAt = System.currentTimeMillis()
@@ -221,11 +223,13 @@ internal class PageRepository(
     }
 
     suspend fun refresh(key: PageKey): RefreshResult {
-        if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        if ((key.privatePage() || !persist && key.kind == PageKind.Article) && !authorized())
+            return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
         val openedAt = System.currentTimeMillis()
         val url = if (key.kind == PageKind.Qms) Site.link(key.url, key.url) else null
         val response = if (url != null && url.queryParameter("t") != null) qmsChatPage(http, url) else http.get(key.url)
-        if (key.privatePage() && !authorized()) return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
+        if ((key.privatePage() || !persist && key.kind == PageKind.Article) && !authorized())
+            return RefreshResult.Failed(LoadFailure(FailureReason.Forbidden, 0))
         return when (response) {
             is FetchResult.Failed -> RefreshResult.Failed(response.failure)
             is FetchResult.Ok -> withContext(Dispatchers.Default) {
@@ -236,9 +240,15 @@ internal class PageRepository(
                 if (page is Page.Reader && key.kind == PageKind.Topic) {
                     try { recordVisit(page, key, source.url, openedAt) } catch (_: SQLiteException) { }
                 }
-                val saved = if (!persist || key.privatePage()) true else try {
+                val snapshot = when {
+                    key.privatePage() -> null
+                    persist -> source.html
+                    key.kind == PageKind.Article && page is Page.Reader -> page.offlineArticle()
+                    else -> null
+                }
+                val saved = if (snapshot == null) true else try {
                     val finalUrl = if (key.normalTopicPage()) source.url.substringBefore('#') else source.url
-                    cache.put(CachedPage(key.kind.name, key.cacheUrl(), finalUrl, source.html, System.currentTimeMillis()))
+                    cache.put(CachedPage(key.kind.name, key.cacheUrl(), finalUrl, snapshot, System.currentTimeMillis()))
                     cache.trim()
                     true
                 } catch (_: SQLiteException) {

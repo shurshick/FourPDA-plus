@@ -154,6 +154,7 @@ internal fun PageScreen(
         }
     }
     val browser = { openExternal(key.url) }
+    state.editor?.let { CommunityDialog(it, viewModel) }
     var filters by remember { mutableStateOf(false) }
     var confirmRead by remember { mutableStateOf(false) }
     var topicMenu by remember { mutableStateOf(false) }
@@ -183,6 +184,17 @@ internal fun PageScreen(
     val page = state.value as? Page.Reader
     val chat = state.value as? Page.QmsChat
     val context = LocalContext.current
+    var jumpToComments by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(state.changed) {
+        val message = when (state.changed) {
+            CommunityKind.Comment -> { jumpToComments = true; "Комментарий опубликован" }
+            CommunityKind.Profile -> "Профиль сохранён"
+            CommunityKind.Like -> "Оценка учтена"
+            null -> return@LaunchedEffect
+        }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        viewModel.changeShown()
+    }
     val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
         viewModel.savePage(context.contentResolver, uri) { name ->
             if (uri != null) indexOffline(context.applicationContext, owner, uri, name)
@@ -205,7 +217,6 @@ internal fun PageScreen(
     }
     var matches by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var renderedHtml by remember { mutableStateOf<String?>(null) }
-    var jumpToComments by remember(key) { mutableStateOf(false) }
     LaunchedEffect(jumpToComments, renderedHtml, page?.html, reader) {
         val view = reader ?: return@LaunchedEffect
         if (jumpToComments && renderedHtml != null && renderedHtml == page?.html) {
@@ -586,6 +597,9 @@ internal fun PageScreen(
                 }
                 is Page.Profile -> if (profileId != null) ProfileScreen(
                     content.value,
+                    edit = if (owner == profileId && content.value.canEdit) ({
+                        viewModel.openCommunity(CommunityEditor(CommunityKind.Profile))
+                    }) else null,
                     onQms = { navigate(qmsPage(profileId)) },
                     onReputation = { navigate(reputationPage(profileId)) },
                     onPosts = { searchAuthor(profileId, content.value.name, true) },
@@ -615,6 +629,9 @@ internal fun PageScreen(
                 }
                 is Page.Reader -> {
                     if (topic == null) ReaderBar(if (key.kind == PageKind.Article) "Статья" else content.title, back) {
+                        if (content.canComment) IconButton(onClick = {
+                            viewModel.openCommunity(CommunityEditor(CommunityKind.Comment))
+                        }) { Icon(painterResource(R.drawable.ic_compose), "Написать комментарий") }
                         if (content.comments > 0 && LocalReading.current.comments) TextButton(onClick = {
                             jumpToComments = true
                         }) {
@@ -624,6 +641,12 @@ internal fun PageScreen(
                         TabButton()
                         Box {
                             TopicOverflow(false, topicMenu, { topicMenu = it }, description = "Меню страницы") {
+                                if (content.canComment) MenuAction("Комментировать", { topicMenu = false }) {
+                                    viewModel.openCommunity(CommunityEditor(CommunityKind.Comment))
+                                }
+                                if (content.canLike) MenuAction("Нравится · ${content.articleLikes}", { topicMenu = false }) {
+                                    viewModel.openCommunity(CommunityEditor(CommunityKind.Like, confirm = true))
+                                }
                                 MenuAction("Найти на странице", { topicMenu = false }) {
                                     if (showFind) closeFind() else showFind = true
                                 }
@@ -646,7 +669,14 @@ internal fun PageScreen(
                             val author = content.authors[action?.queryParameter("fp_nick")]
                             val up = action?.queryParameter("fp_up")
                             val rated = up ?: action?.queryParameter("fp_down")
-                            if (topic != null && parent != null && author != null) {
+                            val replyId = action?.queryParameter("fp_reply")
+                            val likeId = action?.queryParameter("fp_like")
+                            if (key.kind == PageKind.Article && replyId != null && replyId in content.replies) {
+                                val name = content.replies.getValue(replyId)
+                                viewModel.openCommunity(CommunityEditor(CommunityKind.Comment, replyId, name, text = "$name, "))
+                            } else if (key.kind == PageKind.Article && likeId != null && likeId in content.likeTargets) {
+                                viewModel.openCommunity(CommunityEditor(CommunityKind.Like, likeId, confirm = true))
+                            } else if (topic != null && parent != null && author != null) {
                                 compose(ComposerTarget(PostMode.Reply, parent, topic, null, author))
                             } else if (rated != null && rated in content.votable) {
                                 if (!state.voting) vote = rated to (up != null)

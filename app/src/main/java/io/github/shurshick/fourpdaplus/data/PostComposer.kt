@@ -129,9 +129,26 @@ internal class PostComposer(private val http: SiteHttp) {
         val result = http.get(url.toString()) as? FetchResult.Ok ?: return null
         return withContext(Dispatchers.Default) {
             val doc = Jsoup.parse(result.page.html)
-            if (doc.selectFirst(".errorwrap, form#auth, .msgbox.error") != null) null
-            else publishedFiles(result.page.html)
+            val returned = Site.link(result.page.url, result.page.url)
+            if (returned != url || doc.selectFirst(".errorwrap, form#auth, .msgbox.error") != null) null
+            else publishedFiles(result.page.html).takeIf { files ->
+                files.isNotEmpty() || ("iframe_on_un_load(" in result.page.html &&
+                    "add_current_item(" !in result.page.html && "error_msg" !in result.page.html)
+            }
         }
+    }
+
+    suspend fun removePublished(
+        target: ComposerTarget, file: PublishedFile, active: () -> Boolean,
+    ): List<PublishedFile>? {
+        if (target.mode != PostMode.Edit || !active()) return null
+        val post = target.post?.takeIf { it.toLongOrNull()?.let { n -> n > 0 } == true } ?: return null
+        if (currentFiles(target)?.contains(file) != true || !active()) return null
+        val endpoint = forumHome.newBuilder().addQueryParameter("act", "attach")
+            .addQueryParameter("code", "attach_upload_remove").addQueryParameter("attach_rel_id", post)
+            .addQueryParameter("attach_id", file.id).build()
+        if (!http.sendChange(endpoint, forumHome) || !active()) return null
+        return currentFiles(target)?.takeIf { rows -> active() && rows.none { it.id == file.id } }
     }
 
     suspend fun submit(target: ComposerTarget, form: PostForm, body: RequestBody): PageKey {

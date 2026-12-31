@@ -15,6 +15,7 @@ import io.github.shurshick.fourpdaplus.data.addressedReply
 import io.github.shurshick.fourpdaplus.data.FavoritesFailure
 import io.github.shurshick.fourpdaplus.data.ForumAccount
 import io.github.shurshick.fourpdaplus.data.PageKey
+import io.github.shurshick.fourpdaplus.data.PublishedFile
 import io.github.shurshick.fourpdaplus.data.PostComposer
 import io.github.shurshick.fourpdaplus.data.PostDraft
 import io.github.shurshick.fourpdaplus.data.PostDraftStore
@@ -48,6 +49,10 @@ internal data class EditorState(
     val loading: Boolean = true,
     val readingFile: Boolean = false,
     val sending: Boolean = false,
+    val filePanel: Boolean = false,
+    val published: List<PublishedFile>? = null,
+    val fileError: String? = null,
+    val changingFiles: Boolean = false,
     val progress: String? = null,
     val leaving: Boolean = false,
     val draft: DraftStatus = DraftStatus.Clean,
@@ -55,7 +60,7 @@ internal data class EditorState(
     val posted: PageKey? = null,
 ) {
     val editable get() = restored || form != null
-    val busy get() = readingFile || sending || leaving
+    val busy get() = readingFile || sending || leaving || changingFiles
     val missingAttachment get() = files.values.any { it == null }
     val invalidSize get(): Boolean {
         val max = form?.hidden?.firstOrNull { it.first == "MAX_FILE_SIZE" }?.second?.toLongOrNull()?.takeIf { it > 0 }
@@ -201,8 +206,39 @@ internal class EditorModel(
         scheduleSave()
     }
 
-    suspend fun currentFiles() = if (state.value.form == null || account.cookies.memberId() != account.id) null
-        else api.currentFiles(target)
+    fun closeFiles() {
+        if (!state.value.changingFiles) mutable.update { it.copy(filePanel = false, published = null, fileError = null) }
+    }
+
+    fun loadFiles(remove: PublishedFile? = null) {
+        val current = state.value
+        if (current.busy || current.form == null || target.mode != PostMode.Edit) return
+        if (current.form.hidden.none { it.first == "p" && it.second == target.post }) {
+            mutable.update { it.copy(message = "4PDA не подтвердил номер редактируемого сообщения") }
+            return
+        }
+        if (remove != null && current.published?.contains(remove) != true) return
+        mutable.update { it.copy(filePanel = true, changingFiles = true, fileError = null) }
+        viewModelScope.launch {
+            fun active() = account.cookies.memberId() == account.id
+            val files = when {
+                !active() -> null
+                remove != null -> api.removePublished(target, remove, ::active)
+                else -> api.currentFiles(target)?.takeIf { active() }
+            }
+            if (remove != null && files != null) {
+                val pattern = Regex("""\[attachment=${remove.id}:[^\]\r\n]*\]""", RegexOption.IGNORE_CASE)
+                val updated = body.text.toString().replace(pattern, "")
+                if (updated != body.text.toString()) body.setTextAndPlaceCursorAtEnd(updated)
+            }
+            mutable.update { it.copy(changingFiles = false, published = files, fileError = when {
+                files != null -> null
+                remove != null -> "Удаление не подтверждено. Обнови список файлов."
+                else -> "Не удалось получить список вложений"
+            }) }
+            scheduleSave()
+        }
+    }
 
     fun insertFile(tag: String) {
         if (state.value.busy) return

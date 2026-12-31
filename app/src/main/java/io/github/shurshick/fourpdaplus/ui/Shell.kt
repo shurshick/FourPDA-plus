@@ -637,7 +637,7 @@ private fun RemotePage(
         }
         return
     }
-    val active = account?.takeUnless { key.kind in setOf(PageKind.Article, PageKind.Feed, PageKind.Rules, PageKind.Devices, PageKind.Device) }
+    val active = account?.takeUnless { key.kind in setOf(PageKind.Feed, PageKind.Rules, PageKind.Devices, PageKind.Device) }
     val repository = remember(app, active) { active?.let(app::forumPages) ?: app.pages }
     val factory = remember(key, repository, drafts) {
         viewModelFactory {

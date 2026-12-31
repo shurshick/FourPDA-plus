@@ -19,6 +19,7 @@ import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.RefreshResult
 import io.github.shurshick.fourpdaplus.data.newsQuery
+import io.github.shurshick.fourpdaplus.data.Site
 import io.github.shurshick.fourpdaplus.data.canExportReader
 import io.github.shurshick.fourpdaplus.data.readerFileName
 import io.github.shurshick.fourpdaplus.data.writeReaderExport
@@ -49,6 +50,8 @@ internal data class PageState(
     val failure: LoadFailure? = null,
     val resolvedUrl: String? = null,
 
+    val editor: CommunityEditor? = null,
+    val changed: CommunityKind? = null,
     val voting: Boolean = false,
     val voteResult: VoteResult? = null,
     val qmsSending: Boolean = false,
@@ -150,6 +153,59 @@ internal class PageViewModel(
         polling = coroutineContext.job
         fetch()
         failedPolls = if (state.value.failure == null) 0 else failedPolls + 1
+    }
+
+    fun changeShown() { mutableState.update { it.copy(changed = null) } }
+
+    fun openCommunity(action: CommunityEditor) {
+        if (state.value.editor != null) return
+        mutableState.update { it.copy(editor = action) }
+        if (action.kind == CommunityKind.Profile) loadProfile()
+    }
+
+    fun loadProfile() {
+        val edit = state.value.editor ?: return
+        if (edit.busy || edit.kind != CommunityKind.Profile) return
+        val loading = edit.copy(busy = true, error = null)
+        mutableState.update { it.copy(editor = loading) }
+        viewModelScope.launch {
+            val form = repository.community.profile()
+            mutableState.update {
+                if (it.editor !== loading) it else it.copy(editor = edit.copy(
+                    profile = form, fields = form?.values.orEmpty(), error = if (form == null) "Не удалось открыть форму 4PDA" else null))
+            }
+        }
+    }
+
+    fun changeCommunity(edit: CommunityEditor?) {
+        val current = state.value.editor ?: return
+        if (!current.busy || current.profile == null && current.kind == CommunityKind.Profile && edit == null)
+            mutableState.update { it.copy(editor = edit) }
+    }
+
+    fun submitCommunity() {
+        val edit = state.value.editor ?: return
+        if (!edit.confirm || edit.busy || !edit.valid) return
+        val source = Site.link(key.url, key.url) ?: return
+        mutableState.update { it.copy(editor = edit.copy(busy = true, confirm = false)) }
+        viewModelScope.launch {
+            val api = repository.community
+            val ok = when (edit.kind) {
+                CommunityKind.Profile -> api.saveProfile(requireNotNull(edit.profile), edit.fields)
+                CommunityKind.Comment -> api.comment(source, edit.id, edit.text)
+                CommunityKind.Like -> api.like(source, edit.id)
+            }
+            if (ok) {
+                mutableState.update { it.copy(editor = null) }
+                refreshJob?.join()
+                refresh()
+                refreshJob?.join()
+                mutableState.update { it.copy(changed = edit.kind) }
+            } else {
+                mutableState.update { it.copy(editor = edit.copy(confirm = false,
+                    error = "4PDA не подтвердил изменение. Проверь страницу перед повтором.")) }
+            }
+        }
     }
 
     fun refresh() {

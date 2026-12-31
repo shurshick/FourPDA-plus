@@ -43,6 +43,7 @@ import io.github.shurshick.fourpdaplus.data.ProfileLink
 @Composable
 internal fun ProfileScreen(
     profile: ForumProfile,
+    edit: (() -> Unit)?,
     onQms: () -> Unit,
     onReputation: () -> Unit,
     onPosts: () -> Unit,
@@ -66,7 +67,11 @@ internal fun ProfileScreen(
                         if (status.isNotEmpty()) Text(status.joinToString(" · "),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
+                    if (edit != null) androidx.compose.material3.IconButton(onClick = edit) {
+                        Icon(painterResource(R.drawable.ic_compose), "Редактировать профиль")
+                    }
                     TopicOverflow(false, menu, { menu = it }, description = "Действия с профилем") {
+                        if (edit != null) DropdownMenuItem(text = { Text("Изменить профиль") }, onClick = { menu = false; edit() })
                         DropdownMenuItem(text = { Text("Поделиться профилем") }, onClick = { menu = false; share() })
                         DropdownMenuItem(text = { Text("Открыть в браузере") }, onClick = { menu = false; browser() })
                     }
@@ -139,10 +144,9 @@ internal fun ProfileScreen(
         if (profile.warnings.isNotEmpty()) item {
             ProfileBlock("Журнал предупреждений") { profile.warnings.forEach { FieldRow(it, onLink) } }
         }
-        if (profile.notebook.isNotBlank() || profile.canEdit) item {
+        if (profile.notebook.isNotBlank()) item {
             ProfileBlock("Блокнот 4PDA") {
-                if (profile.notebook.isNotBlank()) Text(profile.notebook, style = MaterialTheme.typography.bodyMedium)
-                if (profile.canEdit) TextButton(onClick = browser) { Text("Открыть профиль для правки") }
+                Text(profile.notebook, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

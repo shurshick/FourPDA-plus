@@ -58,6 +58,69 @@ class ReaderLiveTest {
         await(listing.entries.firstOrNull()?.title ?: "Упоминаний пока нет")
     }
 
+    @Test fun readsCommunityForms(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("community") == "true")
+        app.auth.restore()
+        val account = requireNotNull(app.auth.account.value)
+        val http = SiteHttp(pageClient(account.http))
+        val form = Community(http, account.id) { true }.profile()
+        check(form != null && "email" !in form.values && "city" in form.values)
+        val article = PageKey(PageKind.Article, Site.HOME + "2026/12/31/464996/")
+        val response = http.get(article.url) as FetchResult.Ok
+        val content = FourPdaParser(account.id).parse(article, response.page) as Page.Reader
+        Log.i("CommunityForms", "Comments ${content.comments}, write ${content.canComment}, replies ${content.replies.size}, like ${content.canLike}, ratings ${content.likeTargets.count { it != "0" }}")
+        open(Site.profile(account.id))
+        click("Действия с профилем")
+        click("Изменить профиль")
+        val input = awaitMatching("profile input") { isEditor(it) && it.isEnabled }
+        check(input.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        setEditorText("Тест")
+        click("Сохранить")
+        await("Сохранить на 4PDA?")
+        click("Отмена")
+        await("Изменить профиль")
+        click("Отмена")
+        await("Закрыть без сохранения?")
+        click("Закрыть")
+        check(Community(http, account.id) { true }.profile()?.values == form.values)
+        open(article)
+        await("Написать комментарий")
+        val offline = requireNotNull(app.pages.cached(article)).value as Page.Reader
+        check(!offline.canComment && offline.likeTargets.isEmpty() && offline.title == content.title)
+        click("Написать комментарий")
+        check(awaitMatching("comment input", ::isEditor).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        setEditorText("Только локальная проверка")
+        click("Опубликовать")
+        await("Опубликовать на 4PDA?")
+        click("Отмена")
+        await("Новый комментарий")
+        click("Отмена")
+        await("Закрыть без сохранения?")
+        click("Закрыть")
+        await("Меню страницы")
+        if (content.canLike) {
+            click("Меню страницы")
+            clickMatching("like article") { it.text?.toString()?.startsWith("Нравится · ") == true && it.isVisibleToUser }
+            await("Оценить статью?")
+            click("Отмена")
+        }
+        check(content.replies.isNotEmpty() && content.likeTargets.any { it != "0" })
+        suspend fun action(parameter: String) {
+            check(evaluateTopic("""(() => {
+                const a = document.querySelector('.news-comment .news-actions a[href*="$parameter"]')
+                if (!a) return false
+                a.click()
+                return true
+            })()""") == "true")
+        }
+        action("fp_reply")
+        awaitMatching("reply dialog") { it.text?.toString()?.startsWith("Ответ для ") == true }
+        click("Отмена")
+        action("fp_like")
+        await("Оценить комментарий?")
+        click("Отмена")
+    }
+
     @Test fun editsOwnPostWithoutPublishing(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("forms") == "true")
         app.auth.restore()
@@ -80,6 +143,8 @@ class ReaderLiveTest {
             val form = PostComposer(http).load(target)
             check(form.text.isNotBlank())
             check(form.hidden.contains("p" to post) && form.hidden.contains("t" to topic))
+            val published = PostComposer(http).currentFiles(target)
+            Log.i("CommunityForms", "Listed attachments: ${published?.size}")
             val marker = "Local preview only"
             val changed = form.text + "\n[b]" + marker + "[/b]"
             suspend fun edit(expected: String): AccessibilityNodeInfo {
@@ -99,6 +164,15 @@ class ReaderLiveTest {
             try {
                 open(entry.key)
                 val editor = edit(form.text)
+                if (!published.isNullOrEmpty()) {
+                    click("Меню редактора")
+                    click("Файлы сообщения")
+                    click("Удалить…")
+                    await("Удалить файл с 4PDA?")
+                    click("Отмена")
+                    click("Закрыть")
+                    check(PostComposer(http).currentFiles(target) == published)
+                }
                 check(editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 setEditorText(changed)
                 click("Предпросмотр")
