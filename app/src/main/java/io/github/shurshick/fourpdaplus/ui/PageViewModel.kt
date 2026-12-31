@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.shurshick.fourpdaplus.data.FailureReason
@@ -30,6 +32,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+internal fun LoadFailure?.canPollChat(): Boolean = when (this?.reason) {
+    null, FailureReason.Dns, FailureReason.Timeout, FailureReason.Connection -> true
+    FailureReason.Http -> httpCode in 500..599
+    else -> false
+}
 
 internal data class PageState(
     val value: Page? = null,
@@ -131,18 +139,21 @@ internal class PageViewModel(
     }
 
     private var polling: Job? = null
+    private var failedPolls = 0
 
     suspend fun pollChat() = coroutineScope {
         val current = state.value
         if (current.value !is Page.QmsChat || current.loading || current.qmsSending ||
-            current.failure != null || polling?.isActive == true) return@coroutineScope
+            !current.failure.canPollChat() || failedPolls >= 3 || polling?.isActive == true) return@coroutineScope
         polling = coroutineContext.job
         fetch()
+        failedPolls = if (state.value.failure == null) 0 else failedPolls + 1
     }
 
     fun refresh() {
         if (mutableState.value.loading || mutableState.value.qmsSending) return
         polling?.cancel()
+        failedPolls = 0
         mutableState.update { it.copy(loading = true, manualRefresh = true, failure = null) }
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch { fetch() }
@@ -212,7 +223,20 @@ internal class PageViewModel(
         }
     }
 
+    // Scope private text to this session and back stack entry, never the saved-state Bundle.
+    class NewDialog {
+        val title = TextFieldState()
+        val message = TextFieldState()
+    }
+    var newDialog by androidx.compose.runtime.mutableStateOf<NewDialog?>(null)
+        private set
+
+    fun openDialog() {
+        if (newDialog == null) newDialog = NewDialog()
+    }
+
     fun qmsDialogHandled() {
+        newDialog = null
         state.value.media.forEach { discardPhoto(it.uri) }
         uploaded.clear()
         mutableState.update { it.copy(newQmsPage = null, qmsError = null, media = emptyList()) }
@@ -322,6 +346,7 @@ internal class PageViewModel(
         polling?.cancel()
         withUploads(current) { ids ->
             val result = repository.sendQms(key, chat, text, ids)
+            if (result != null) failedPolls = 0
             if (result != null) current.media.forEach { discardPhoto(it.uri) }
             if (result != null && qmsDraft.text.toString().trim() == text) qmsDraft.clearText()
             mutableState.update {

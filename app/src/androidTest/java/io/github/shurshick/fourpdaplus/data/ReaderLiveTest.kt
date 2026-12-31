@@ -977,6 +977,15 @@ class ReaderLiveTest {
         await("Новая заметка")
         clickMatching("note title") { isEditor(it) }
         setEditorText("Тестовая заметка")
+        lateinit var oldActivity: android.app.Activity
+        instrument.runOnMainSync {
+            oldActivity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single()
+            oldActivity.recreate()
+        }
+        withTimeout(20_000) {
+            while (!oldActivity.isDestroyed) delay(100)
+        }
+        awaitMatching("note after activity recreation") { it.text?.toString() == "Тестовая заметка" }
         click("Отмена")
         click("Продолжить")
         awaitMatching("unchanged note") { it.text?.toString() == "Тестовая заметка" }

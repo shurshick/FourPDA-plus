@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
@@ -57,7 +56,7 @@ internal fun ForumTabs(selected: ForumTab, select: (ForumTab) -> Unit) {
 @Composable
 internal fun AppDock(selected: Section, select: (Section) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(colors.background)) {
         androidx.compose.material3.HorizontalDivider()
         Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 6.dp, vertical = 2.dp)) {
             for (section in Section.entries) {

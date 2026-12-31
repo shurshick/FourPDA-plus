@@ -7,6 +7,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
@@ -70,6 +72,7 @@ import androidx.navigation.compose.dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Surface
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -179,7 +182,7 @@ private fun TabContent(
     val accountHttp = remember(active) { active?.http?.let { SiteHttp(pageClient(it)) } ?: app.http }
     val repository = remember(active) {
         active?.let { user ->
-            FavoritesRepository({ accountHttp.get(it) }, { user.cookies.memberId() == user.id })
+            FavoritesRepository({ accountHttp.get(it) }, { app.auth.account.value === user && user.cookies.memberId() == user.id })
         }
     }
     val favorites: FavoritesModel? = if (repository != null) {
@@ -347,7 +350,7 @@ private fun TabContent(
             )
         },
         bottomBar = {
-            if (section != null) Column {
+            if (section != null) Column(Modifier.navigationBarsPadding()) {
                 if (section == Section.News) androidx.compose.runtime.key(account?.id) {
                     ResumeBar(app.history, account?.id ?: "guest") { nav.openPage(it) }
                 }
@@ -646,11 +649,9 @@ private fun RemotePage(
         }
     }
     var selected by remember { mutableStateOf<String?>(null) }
-    var newNote by remember { mutableStateOf<LocalNote?>(null) }
-    newNote?.let { note ->
-        NoteEditorDialog(note, app.notes, onClose = { newNote = null }) {
-            Toast.makeText(context, "Заметка сохранена", Toast.LENGTH_SHORT).show()
-        }
+    val noteEditor = viewModel<NoteEditorModel>(key = "note-${account?.id}-${key.url}")
+    NoteEditorDialog(noteEditor, app.notes) {
+        Toast.makeText(context.applicationContext, "Заметка сохранена", Toast.LENGTH_SHORT).show()
     }
     PageScreen(
         viewModel(key = "page-${active?.http?.hashCode()}-${key.url}", factory = factory), key, { nav.openPage(it) }, openExternal,
@@ -662,7 +663,7 @@ private fun RemotePage(
         share = { sharePage(context, it) },
         favorite = { if (favorites == null) nav.navigate("account") else selected = it },
         notes = { topic, title -> nav.openNotes(topic, title) },
-        addNote = { newNote = it },
+        addNote = noteEditor::open,
         search = { forum, topic -> nav.navigate("search/${forum ?: "0"}/${topic ?: "0"}") },
         searchAuthor = { id, author, posts -> nav.navigate("search/0/0?author=${Uri.encode(author)}&posts=$posts&member=$id") },
         compose = { target ->
@@ -854,7 +855,7 @@ private fun PreferencesList(
     selectFavoriteOpening: (FavoriteOpening) -> Unit,
     select: (ThemeChoice) -> Unit,
 ) {
-    var showThemes by remember { mutableStateOf(false) }
+    var showThemes by rememberSaveable { mutableStateOf(false) }
     var chooseFavoriteOpening by rememberSaveable { mutableStateOf(false) }
     LazyColumn {
         item { SectionHeading("Личное") }
@@ -875,7 +876,7 @@ private fun PreferencesList(
         onDismissRequest = { chooseFavoriteOpening = false },
         title = { Text("Открывать темы из избранного") },
         text = {
-            Column(Modifier.selectableGroup()) {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 for (option in FavoriteOpening.entries) Row(
                     Modifier.fillMaxWidth().selectable(selected = option == favoriteOpening, role = Role.RadioButton, onClick = {
                         selectFavoriteOpening(option)
@@ -894,9 +895,9 @@ private fun PreferencesList(
         onDismissRequest = { showThemes = false },
         title = { Text("Тема оформления") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 for (option in ThemeChoice.entries) Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = {
+                    Modifier.fillMaxWidth().selectable(selected = option == choice, role = Role.RadioButton, onClick = {
                         select(option)
                         showThemes = false
                     }),

@@ -92,6 +92,10 @@ internal class FavoritesModel(
     val state = mutable.asStateFlow()
 
     private var opened = false
+    private var extended = false
+    private var retryLoad: (() -> Unit)? = null
+
+    fun retry() = retryLoad?.invoke() ?: refresh()
 
     private suspend fun savedList() = try {
         cache.get(owner)?.let { data -> withContext(Dispatchers.Default) { parseFavoriteSnapshot(data) } }
@@ -101,6 +105,8 @@ internal class FavoritesModel(
 
     fun open() {
         if (opened) {
+            // Keep additional pages and the scroll anchor when returning from a topic.
+            if (extended || state.value.failure != null) return
             load(state.value.options, append = false, background = true)
             return
         }
@@ -124,7 +130,11 @@ internal class FavoritesModel(
     fun more(all: Boolean = false) = load(state.value.options, append = true, all = all)
 
     fun change(action: FavoriteChange, finish: (Boolean) -> Unit) {
-        if (state.value.updating || state.value.loading) return
+        if (state.value.updating || state.value.loading) {
+            finish(false)
+            return
+        }
+        retryLoad = null
         mutable.update { it.copy(updating = true) }
         viewModelScope.launch {
             val ok = try {
@@ -148,6 +158,7 @@ internal class FavoritesModel(
         val old = state.value
         if (old.loading || old.updating) return
         val initial = if (append) old.next ?: return else options.apply(favoritesUrl)
+        retryLoad = null
         mutable.value = old.copy(loading = true, background = background, failure = null)
         viewModelScope.launch {
             try {
@@ -159,6 +170,7 @@ internal class FavoritesModel(
                     val before = records.size
                     page.items.forEach { records[it.id] = it }
                     next = page.next?.takeUnless { it in seenUrls || (append && records.size == before) }
+                    extended = append
                     mutable.value = state.value.copy(
                         items = records.values.toList(),
                         next = next,
@@ -178,6 +190,7 @@ internal class FavoritesModel(
                     } catch (_: SQLiteException) { }
                 }
             } catch (error: FavoritesFailure) {
+                retryLoad = { load(options, append, all) }
                 mutable.update { it.copy(failure = error.failure) }
             } finally {
                 mutable.update { it.copy(loading = false) }
@@ -209,7 +222,7 @@ internal fun FavoritesScreen(
     }
     LaunchedEffect(model) { model.open() }
     val state by model.state.collectAsStateWithLifecycle()
-    var filterText by remember(model) { mutableStateOf("") }
+    var filterText by rememberSaveable(model) { mutableStateOf("") }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
@@ -218,7 +231,7 @@ internal fun FavoritesScreen(
     val busy = state.loading || state.updating
     Column(Modifier.fillMaxSize()) {
         state.failure?.let { error ->
-            Failure(error, state.cached, { model.refresh() }) { openExternal(favoritesUrl.toString()) }
+            Failure(error, state.cached, model::retry) { openExternal(favoritesUrl.toString()) }
         }
         PullToRefreshBox(
             isRefreshing = state.updating || (state.loading && !state.background), onRefresh = { model.refresh() },

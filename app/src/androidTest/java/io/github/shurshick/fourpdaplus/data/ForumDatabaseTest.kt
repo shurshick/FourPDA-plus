@@ -3,12 +3,48 @@ package io.github.shurshick.fourpdaplus.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.shurshick.fourpdaplus.ui.FavoritesModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ForumDatabaseTest {
+    @Test
+    fun retryKeepsEarlierFavoritesAndReturnKeepsNextPage(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, PublicDatabase::class.java).build()
+        try {
+            var requests = 0
+            val repository = FavoritesRepository({ url ->
+                requests++
+                val second = "st=20" in url
+                val id = if (second) 72 else 71
+                val html = """<div data-item-fid="$id"><a href="?showtopic=$id">Тема $id</a></div>""" +
+                    if (second) "" else """<a href="?act=fav&amp;type=topics&amp;st=20">Дальше</a>"""
+                if (requests == 2) FetchResult.Failed(LoadFailure(FailureReason.Timeout, 1))
+                else FetchResult.Ok(HtmlPage(url, html, 1))
+            }, { true })
+            val model = FavoritesModel(repository, db.favorites(), "test")
+            suspend fun settled() = withTimeout(15_000) { model.state.first { !it.loading } }
+            withContext(Dispatchers.Main) { model.open() }
+            assertEquals(listOf("71"), settled().items.map { it.id })
+            withContext(Dispatchers.Main) { model.more() }
+            assertEquals(FailureReason.Timeout, settled().failure?.reason)
+            withContext(Dispatchers.Main) { model.retry() }
+            assertEquals(listOf("71", "72"), settled().items.map { it.id })
+            withContext(Dispatchers.Main) { model.open() }
+            assertEquals(2, settled().items.size)
+            assertEquals(3, requests)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun migratesPreviousCacheAndKeepsForumDataScopedToAccount(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -130,6 +130,7 @@ internal class FavoritesRepository(
     suspend fun load(url: HttpUrl): FavoritesPage {
         if (!signedIn()) throw FavoritesFailure(LoadFailure(FailureReason.Forbidden, 0))
         val result = get(url.toString())
+        if (!signedIn()) throw FavoritesFailure(LoadFailure(FailureReason.Forbidden, 0))
         return when (result) {
             is FetchResult.Failed -> throw FavoritesFailure(result.failure)
             is FetchResult.Ok -> withContext(Dispatchers.Default) {
@@ -177,7 +178,7 @@ internal class FavoritesRepository(
             if (!seen.add(next)) throw FavoritesFailure(LoadFailure(FailureReason.Unexpected, 0))
             val page = load(next)
             page.items.firstOrNull(matches)?.let { return it }
-            url = page.next
+            url = page.next ?: return null
         }
         throw FavoritesFailure(LoadFailure(FailureReason.Unexpected, 0))
     }

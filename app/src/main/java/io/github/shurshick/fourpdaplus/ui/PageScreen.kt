@@ -131,7 +131,7 @@ internal fun PageScreen(
     owner: String,
     markRead: ((String, () -> Unit) -> Unit)? = null,
 ) {
-    var filterText by remember(key, owner) { mutableStateOf("") }
+    var filterText by rememberSaveable(key, owner) { mutableStateOf("") }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val tabs = LocalTabs.current
     val pageTitle = when (val visible = state.value) {
@@ -142,16 +142,13 @@ internal fun PageScreen(
     LaunchedEffect(pageTitle) {
         if (!pageTitle.isNullOrBlank() && key != Site.allNews && key.kind != PageKind.Qms) tabs.label(pageTitle)
     }
-    var newQms by rememberSaveable { mutableStateOf(false) }
-    if (newQms) {
-        NewQmsDialog(viewModel, state, (state.value as? Page.Listing)?.qmsRecipient.orEmpty(), state.qmsSending, state.qmsError, viewModel::createQms) {
-            newQms = false
+    viewModel.newDialog?.let { draft ->
+        NewQmsDialog(viewModel, draft, state, (state.value as? Page.Listing)?.qmsRecipient.orEmpty(), state.qmsSending, state.qmsError, viewModel::createQms) {
             viewModel.qmsDialogHandled()
         }
     }
     LaunchedEffect(state.newQmsPage) {
         state.newQmsPage?.let {
-            newQms = false
             viewModel.qmsDialogHandled()
             navigate(it)
         }
@@ -494,7 +491,7 @@ internal fun PageScreen(
                                         Text(content.title, Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium,
                                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
-                                    if (content.qmsRecipient != null) androidx.compose.material3.FilledIconButton(onClick = { newQms = true }) {
+                                    if (content.qmsRecipient != null) androidx.compose.material3.FilledIconButton(onClick = viewModel::openDialog) {
                                         Icon(painterResource(R.drawable.ic_compose), "Новый диалог")
                                     }
                                     Box {

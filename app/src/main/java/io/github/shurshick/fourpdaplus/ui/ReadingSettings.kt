@@ -1,6 +1,8 @@
 package io.github.shurshick.fourpdaplus.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
@@ -132,13 +134,13 @@ internal fun ReadingSettings() {
             }
         }
         item {
-            var choose by remember { mutableStateOf(false) }
+            var choose by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             TextButton(onClick = { choose = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text("При запуске · " + current.start.title)
             }
             if (choose) AlertDialog(
                 onDismissRequest = { choose = false }, title = { Text("При запуске") },
-                text = { Column {
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                     Section.entries.forEach { section ->
                         TextButton(onClick = { change { it[startSection] = section.name }; choose = false }) {
                             RadioButton(selected = section == current.start, onClick = null)
@@ -209,7 +211,7 @@ internal fun ChatIntervalDialog(close: () -> Unit) {
         onDismissRequest = close,
         title = { Text("Обновление QMS") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Только пока диалог открыт на экране", style = MaterialTheme.typography.bodyMedium)
                 for (seconds in listOf(0, 15, 30, 60)) {
                     TextButton(onClick = {

@@ -9,7 +9,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLengthTrim
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,9 +40,9 @@ internal fun Initial(name: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun NewQmsDialog(model: PageViewModel, state: PageState, recipient: String, sending: Boolean, error: String?, send: (String, String) -> Unit, close: () -> Unit) {
-    val title = rememberTextFieldState()
-    val message = rememberTextFieldState()
+internal fun NewQmsDialog(model: PageViewModel, draft: PageViewModel.NewDialog, state: PageState, recipient: String, sending: Boolean, error: String?, send: (String, String) -> Unit, close: () -> Unit) {
+    val title = draft.title
+    val message = draft.message
     val colors = MaterialTheme.colorScheme
     var discard by rememberSaveable { mutableStateOf(false) }
     fun back() {

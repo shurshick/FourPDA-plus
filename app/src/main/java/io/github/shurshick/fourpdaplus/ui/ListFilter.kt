@@ -3,6 +3,7 @@ package io.github.shurshick.fourpdaplus.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -16,7 +17,7 @@ internal fun ListFilter(
     change: (String) -> Unit,
     searchSite: ((String) -> Unit)? = null,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     if (expanded || value.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             SearchField(label, value, close = { expanded = false }, change = change)
@@ -40,7 +41,7 @@ internal fun SearchField(label: String, value: String, close: (() -> Unit)? = nu
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) },
         trailingIcon = if (value.isEmpty() && close == null) null else ({
             IconButton(onClick = { change(""); close?.invoke() }) {
-                Icon(painterResource(R.drawable.ic_close), "Закрыть фильтр")
+                Icon(painterResource(R.drawable.ic_close), if (close == null) "Очистить поиск" else "Закрыть фильтр")
             }
         }))
 }

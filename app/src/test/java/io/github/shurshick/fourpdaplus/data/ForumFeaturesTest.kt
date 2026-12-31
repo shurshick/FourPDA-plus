@@ -1,5 +1,6 @@
 package io.github.shurshick.fourpdaplus.data
 
+import io.github.shurshick.fourpdaplus.ui.canPollChat
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -10,6 +11,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ForumFeaturesTest {
+    @Test
+    fun chatPollingResumesOnlyForTemporaryFailures() {
+        assertTrue(LoadFailure(FailureReason.Timeout, 1).canPollChat())
+        assertTrue(LoadFailure(FailureReason.Http, 1, 503).canPollChat())
+        assertFalse(LoadFailure(FailureReason.Http, 1, 429).canPollChat())
+        assertFalse(LoadFailure(FailureReason.Challenge, 1, 403).canPollChat())
+        assertFalse(LoadFailure(FailureReason.Forbidden, 1).canPollChat())
+    }
+
+    @Test
+    fun favoritesRejectResponseIfSessionEndedInFlight() = runBlocking {
+        var signedIn = true
+        val repository = FavoritesRepository({
+            signedIn = false
+            FetchResult.Ok(HtmlPage(favoritesUrl.toString(), "Нет подписок", 0))
+        }, { signedIn })
+        val error = runCatching { repository.load(favoritesUrl) }.exceptionOrNull()
+        assertEquals(FailureReason.Forbidden, (error as? FavoritesFailure)?.failure?.reason)
+    }
+
     @Test
     fun editRequestRoundTripsAllFieldsWithOneEncoding() {
         val fields = listOf("p" to "42", "t" to "12", "Post" to "[b]Текст + 15% & строка[/b]\n№2",

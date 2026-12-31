@@ -35,7 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -191,7 +191,7 @@ internal fun NotesScreen(
     val operations by model.operations.collectAsStateWithLifecycle()
     val host by model.serverHost.collectAsStateWithLifecycle()
     var serverSettings by remember { mutableStateOf(false) }
-    var edit by remember { mutableStateOf<LocalNote?>(null) }
+    val editor = viewModel<NoteEditorModel>()
     var delete by remember { mutableStateOf<LocalNote?>(null) }
     var actions by rememberSaveable { mutableStateOf(false) }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::previewImport) }
@@ -203,7 +203,7 @@ internal fun NotesScreen(
         item {
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 9.dp)) {
                 androidx.compose.material3.FilledTonalButton(shape = MaterialTheme.shapes.medium, onClick = {
-                    edit = model.topic?.let { id -> topicNote(id, model.topicTitle) } ?: LocalNote()
+                    editor.open(model.topic?.let { id -> topicNote(id, model.topicTitle) } ?: LocalNote())
                 },
                     enabled = !operations.busy) { Text("Добавить заметку") }
                 if (model.topic == null) Box {
@@ -251,7 +251,7 @@ internal fun NotesScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(rows.orEmpty(), key = LocalNote::id) { note ->
-            NoteRow(note, { edit = note }, { delete = note }, navigate, openExternal)
+            NoteRow(note, { editor.open(note) }, { delete = note }, navigate, openExternal)
         }
     }
 
@@ -263,9 +263,7 @@ internal fun NotesScreen(
         model.disconnectServer()
     })
 
-    edit?.let { selected ->
-        NoteEditorDialog(selected, dao, onClose = { edit = null })
-    }
+    NoteEditorDialog(editor, dao)
     delete?.let { note ->
         AlertDialog(
             onDismissRequest = { delete = null }, title = { Text("Удалить заметку?") },
@@ -382,13 +380,47 @@ private fun NoteRow(
 }
 
 
+internal class NoteEditorModel : ViewModel() {
+    var seed by mutableStateOf<LocalNote?>(null)
+        private set
+    var title by mutableStateOf("")
+    var body by mutableStateOf("")
+    var saving by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+
+    fun open(note: LocalNote?) {
+        if (saving) return
+        seed = note
+        title = note?.title.orEmpty()
+        body = note?.body.orEmpty()
+        error = null
+    }
+
+    fun save(dao: NotesDao, onSaved: () -> Unit) {
+        val initial = seed ?: return
+        if (saving || title.isBlank() && body.isBlank()) return
+        saving = true
+        val note = initial.copy(title = title, body = body, date = if (initial.id == 0L) noteDate() else initial.date)
+        viewModelScope.launch {
+            try {
+                val saved = if (note.id == 0L) dao.insert(note) > 0 else dao.update(note) == 1
+                if (saved) {
+                    saving = false
+                    open(null)
+                    onSaved()
+                } else error = "Заметка уже удалена"
+            } catch (_: SQLiteException) {
+                error = "Не удалось сохранить заметку"
+            } finally { saving = false }
+        }
+    }
+}
+
 @Composable
-internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Unit, onSaved: () -> Unit = {}) {
-    val scope = rememberCoroutineScope()
-    var title by remember(seed) { mutableStateOf(seed.title) }
-    var body by remember(seed) { mutableStateOf(seed.body) }
-    var saving by remember(seed) { mutableStateOf(false) }
-    var error by remember(seed) { mutableStateOf<String?>(null) }
+internal fun NoteEditorDialog(editor: NoteEditorModel, dao: NotesDao, onSaved: () -> Unit = {}) = with(editor) {
+    val seed = editor.seed ?: return@with
+    val onClose = { open(null) }
     var confirmClose by remember(seed) { mutableStateOf(false) }
     val requestClose = {
         if (!saving) {
@@ -406,16 +438,7 @@ internal fun NoteEditorDialog(seed: LocalNote, dao: NotesDao, onClose: () -> Uni
                     disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f),
                     disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f),
                 ), onClick = {
-                saving = true
-                scope.launch {
-                    try {
-                        val note = seed.copy(title = title, body = body, date = if (seed.id == 0L) noteDate() else seed.date)
-                        val saved = if (note.id == 0L) dao.insert(note) > 0 else dao.update(note) == 1
-                        if (saved) { onClose(); onSaved() } else error = "Заметка уже удалена"
-                    } catch (_: SQLiteException) {
-                        error = "Не удалось сохранить заметку"
-                    } finally { saving = false }
-                }
+                save(dao, onSaved)
             }, enabled = !saving && (title.isNotBlank() || body.isNotBlank())) { Text("Сохранить") }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

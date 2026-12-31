@@ -33,11 +33,11 @@ import io.github.shurshick.fourpdaplus.data.TopicHistory
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey) -> Unit) {
+internal fun HistoryScreen(history: TopicHistory, owner: String, open: (PageKey) -> Unit) = androidx.compose.runtime.key(owner) {
     val source = remember(history, owner) { history.observe(owner) }
     val visits by source.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
-    var filterText by remember(owner) { mutableStateOf("") }
+    var filterText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var clear by remember { mutableStateOf(false) }
     LazyColumn {
         if (visits.isEmpty()) item { Text("Здесь появятся прочитанные темы", Modifier.padding(20.dp)) }
