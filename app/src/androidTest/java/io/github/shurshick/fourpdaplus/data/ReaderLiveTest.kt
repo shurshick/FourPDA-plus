@@ -137,11 +137,16 @@ class ReaderLiveTest {
         val account = requireNotNull(app.auth.account.value)
         app.startActivity(Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        val newsList = checkNotNull(findMatching(100) {
-            it.isScrollable && it.isVisibleToUser && it.packageName?.toString() == app.packageName
-        }) { "The news list did not render" }
-        val newsBefore = requireNotNull(app.pages.cached(Site.allNews)).storedAt
+        await("Поиск новостей")
+        awaitMatching("ready news page") { node ->
+            node.actionList.any { it.label?.toString() == "Обновить" }
+        }
         instrument.uiAutomation.waitForIdle(400, 8000)
+        val newsList = awaitMatching("vertical feed") {
+            it.isScrollable && it.isVisibleToUser && it.packageName?.toString() == app.packageName &&
+                it.actionList.any { action -> action.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id }
+        }
+        val newsBefore = requireNotNull(app.pages.cached(Site.allNews)).storedAt
         swipeDown(newsList)
         withTimeout(12_000) {
             while ((app.pages.cached(Site.allNews)?.storedAt ?: 0) <= newsBefore) delay(200)
@@ -958,6 +963,17 @@ class ReaderLiveTest {
         await("Меню темы")
     }
 
+    @Test fun opensNewsSearchWithBrowserChallenge(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("searchUi") == "true")
+        val key = newsSearch("смартфон").let { it.copy(url = it.url.replace("/news/?", "/?")) }
+        val results = app.pages.localNews("смартфон")
+        open(key)
+        await("Искать в браузере")
+        await(results.title)
+        await(results.entries.firstOrNull()?.title ?: requireNotNull(results.emptyMessage))
+        Log.i("ForumControls", "Search challenge: ${results.entries.size} local matches")
+    }
+
     @Test fun searchesNews(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("news4pda") == "true")
         val key = newsSearch("смартфон")
@@ -965,6 +981,21 @@ class ReaderLiveTest {
         check(result is FetchResult.Ok) { (result as FetchResult.Failed).failure.toString() }
         val listing = FourPdaParser().parse(key, result.page) as Page.Listing
         check(listing.entries.isNotEmpty())
+        val next = requireNotNull(listing.next)
+        val second = SiteHttp().get(next.url) as FetchResult.Ok
+        val more = FourPdaParser().parse(next, second.page) as Page.Listing
+        check(more.entries.isNotEmpty() && listing.entries.first().key != more.entries.first().key)
+        Log.i("ForumControls", "Live search: ${listing.entries.size} + ${more.entries.size} results")
+        app.startActivity(Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        click("Поиск новостей")
+        check(awaitMatching("news search", ::isEditor).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        setEditorText("смартфон")
+        click("Искать на всём сайте")
+        await(listing.title)
+        await(listing.entries.first().title)
+        click(listing.entries.first().title)
+        await("Статья")
     }
 
     @Test fun opensHomeSections(): Unit = runBlocking {
@@ -1027,6 +1058,8 @@ class ReaderLiveTest {
             check(brands.entries.isNotEmpty())
             Log.i("DevicesLive", "$type brands: "+brands.entries.size)
         }
+        val longCard = read(PageKey(PageKind.Device, Site.HOME + "devdb/xiaomi_redmi_note_4x")) as Page.Reader
+        check("Отзывы 21–40" in longCard.html && "Оценки автора" in longCard.html)
         val model = PageKey(PageKind.Device, Site.HOME+"devdb/xiaomi_14")
         val html = (read(model) as Page.Reader).html
         check(html.contains("Прошивки") && html.contains("Отзывы") && html.contains("showtopic="))
@@ -1186,7 +1219,19 @@ class ReaderLiveTest {
         val rect = Rect().also(viewer::getBoundsInScreen)
         val start = rect.top + rect.height() / 7
         val end = rect.top + rect.height() * 3 / 5
-        shellOutput("input swipe ${rect.centerX()} $start ${rect.centerX()} $end 420")
+        val down = SystemClock.uptimeMillis()
+        for (step in 0..24) {
+            val action = when (step) {
+                0 -> MotionEvent.ACTION_DOWN
+                24 -> MotionEvent.ACTION_UP
+                else -> MotionEvent.ACTION_MOVE
+            }
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                rect.exactCenterX(), start + (end - start) * step / 24f, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            try { check(instrument.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            if (step < 24) SystemClock.sleep(16)
+        }
     }
 
     private fun tapVisibleLabel(label: String) {

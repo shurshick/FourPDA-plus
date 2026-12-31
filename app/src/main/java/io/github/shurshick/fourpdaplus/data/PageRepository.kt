@@ -28,6 +28,9 @@ internal interface PageCache {
     @Query("SELECT * FROM page_cache WHERE kind = :kind AND url = :url")
     suspend fun get(kind: String, url: String): CachedPage?
 
+    @Query("SELECT url FROM page_cache WHERE kind = 'Feed' ORDER BY storedAt DESC LIMIT 40")
+    suspend fun feedUrls(): List<String>
+
     @Upsert
     suspend fun put(page: CachedPage)
 
@@ -93,6 +96,21 @@ internal class PageRepository(
             }
             RestoredPage(page, cached.storedAt, cached.finalUrl)
         }
+    }
+
+    suspend fun localNews(query: String): Page.Listing = withContext(Dispatchers.Default) {
+        val matches = linkedMapOf<String, Entry>()
+        val urls = try { cache.feedUrls() } catch (_: SQLiteException) { emptyList() }
+        for (url in urls) {
+            val feed = cached(PageKey(PageKind.Feed, url))?.value as? Page.Listing ?: continue
+            for (item in feed.entries) {
+                // Search links can include a slug after the same numeric article ID.
+                val id = Site.link(url, item.key.url)?.pathSegments?.getOrNull(3) ?: item.key.url
+                if (id !in matches && item.matchesFilter(query)) matches[id] = item
+            }
+        }
+        Page.Listing("В сохранённых лентах · $query", matches.values.toList(), null,
+            emptyMessage = "В сохранённых лентах совпадений нет")
     }
 
     val refreshCached = !persist

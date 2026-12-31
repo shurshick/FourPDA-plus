@@ -57,7 +57,7 @@ object Site {
     fun destination(url: HttpUrl): PageKey? {
         val kind = when {
             !allowed(url) -> return null
-            (url.encodedPath == "/" || Regex("^/page/[0-9]+/?$").matches(url.encodedPath)) &&
+            (url.encodedPath in setOf("/", "/news/") || Regex("^/page/[0-9]+/?$").matches(url.encodedPath)) &&
                 url.queryParameterNames == setOf("s") && !url.queryParameter("s").isNullOrBlank() -> PageKind.Feed
             url.encodedPath.startsWith("/devdb/") -> return deviceDestination(url)
             Regex("""^/(?:reviews|articles|games|software|tag)(?:/[a-zA-Z0-9_-]+)*/?$""").matches(url.encodedPath) -> PageKind.Feed

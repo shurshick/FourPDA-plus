@@ -471,13 +471,23 @@ internal fun PageScreen(
         if (showFind) ReaderFindBar(query, matches, { reader?.findNext(it) }, ::closeFind)
         if (state.loading && state.value == null || state.savingPage) LinearProgressIndicator(Modifier.fillMaxWidth())
         val failure = state.failure
-        if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
+        if (failure != null && state.localResults) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+                .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(if (failure.reason == FailureReason.Challenge) "4PDA требует проверки в браузере" else "Поиск на сайте недоступен",
+                    style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = browser) { Text("Искать в браузере") }
+                    IconButton(onClick = viewModel::refresh) { Icon(painterResource(R.drawable.ic_refresh), "Повторить") }
+                }
+            }
+        } else if (failure != null) Failure(failure, state.fromCache, viewModel::refresh, browser)
         val body: @Composable ColumnScope.() -> Unit = {
             when (val content = state.value) {
                 is Page.Listing -> if (key.kind == PageKind.Devices) {
                     DeviceList(content, navigate)
                 } else LazyColumn(Modifier.fillMaxSize()) {
-                    if (key.kind == PageKind.Feed) item {
+                    if (key.kind == PageKind.Feed && !state.localResults) item {
                         NewsShortcuts(if (home != null) ({ navigate(Site.allNews) }) else null, navigate, filterText) { filterText = it }
                     }
                     if (key.kind != PageKind.Mentions) item {
@@ -714,7 +724,9 @@ internal fun PageScreen(
             PullToRefreshBox(
                 isRefreshing = state.manualRefresh && state.value != null, onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f).fillMaxWidth().semantics {
-                    customActions = listOf(CustomAccessibilityAction("Обновить") { viewModel.refresh(); true })
+                    if (!state.loading && state.value != null) {
+                        customActions = listOf(CustomAccessibilityAction("Обновить") { viewModel.refresh(); true })
+                    }
                 },
             ) { Column(Modifier.fillMaxSize(), content = body) }
         }

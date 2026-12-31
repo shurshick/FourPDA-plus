@@ -67,7 +67,13 @@ class PageCacheTest {
             }
             val reopened = Room.databaseBuilder(context, PublicDatabase::class.java, name).build()
             try {
-                val restored = PageRepository(reopened.pages()).cached(Site.allNews)
+                val repository = PageRepository(reopened.pages())
+                val search = newsSearch("кеша").url
+                reopened.pages().put(CachedPage("Feed", search, search,
+                    """<ul class="search-list"><li><h1><a rel="bookmark" href="/2026/12/20/12345/test/">Проверка кеша</a></h1></li>
+                       <li><h1><a rel="bookmark" href="/2026/12/21/12346/">История кеша</a></h1></li></ul>""", 2))
+                assertEquals(listOf("Проверка кеша", "История кеша"), repository.localNews("КЕША").entries.map { it.title })
+                val restored = repository.cached(Site.allNews)
                 assertEquals("Проверка кеша", (restored?.value as Page.Listing).entries.single().title)
             } finally {
                 reopened.close()

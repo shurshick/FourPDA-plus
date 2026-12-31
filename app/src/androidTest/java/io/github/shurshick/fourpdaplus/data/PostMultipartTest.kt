@@ -16,6 +16,7 @@ class PostMultipartTest {
         val cache = object : PageCache {
             override suspend fun get(kind: String, url: String): CachedPage? = error("private page")
             override suspend fun put(page: CachedPage) = error("private page")
+            override suspend fun feedUrls(): List<String> = error("private page")
             override suspend fun trim() = error("private page")
         }
         val transcript = mutableListOf<String>()

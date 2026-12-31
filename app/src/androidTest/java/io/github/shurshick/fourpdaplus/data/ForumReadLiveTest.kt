@@ -16,6 +16,16 @@ class ForumReadLiveTest {
         return requireNotNull(app.auth.account.value)
     }
 
+    @Test fun searchTopicTitles(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("titleSearch") == "true")
+        val http = SiteHttp(pageClient(session().http))
+        val first = searchForum(http, SearchQuery("Xiaomi", "", null, null, true, "top", "dd", false).url())
+        check(first.entries.any { it.title.contains("Xiaomi", ignoreCase = true) })
+        val more = searchForum(http, requireNotNull(first.next))
+        check(more.entries.any { entry -> first.entries.none { it.key == entry.key } })
+        Log.i("ForumRead", "Topic titles: ${first.entries.size} + ${more.entries.size}")
+    }
+
     @Test fun forumDirectories(): Unit = runBlocking {
         val account = session()
         val http = SiteHttp(pageClient(account.http))

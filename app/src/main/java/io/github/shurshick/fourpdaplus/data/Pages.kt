@@ -28,7 +28,19 @@ internal fun newsSearch(query: String): PageKey {
     val text = query.trim()
     require(text.isNotEmpty())
     val encoding = if (charset("windows-1251").newEncoder().canEncode(text)) "windows-1251" else "UTF-8"
-    return PageKey(PageKind.Feed, Site.HOME + "?s=" + java.net.URLEncoder.encode(text, encoding))
+    return PageKey(PageKind.Feed, Site.HOME + "news/?s=" + java.net.URLEncoder.encode(text, encoding))
+}
+
+internal fun PageKey.newsQuery(): String? {
+    if (kind != PageKind.Feed) return null
+    val link = Site.link(url, url) ?: return null
+    if (link.encodedPath !in setOf("/", "/news/") || link.queryParameterNames != setOf("s")) return null
+    val text = link.queryParameter("s") ?: return null
+    if ('\uFFFD' !in text) return text.trim().takeIf { it.isNotEmpty() }
+    val encoded = link.encodedQuery ?: return null
+    return runCatching {
+        java.net.URLDecoder.decode(encoded.substringAfter('='), "windows-1251").trim()
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
 }
 
 sealed interface Page {
@@ -83,7 +95,8 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
         return when (key.kind) {
             PageKind.Devices -> deviceList(doc)
             PageKind.Device -> deviceCard(doc)
-            PageKind.Feed -> feed(doc)
+            PageKind.Feed -> if (Site.link(key.url, key.url)?.queryParameter("s") != null &&
+                Site.link(doc.location(), doc.location())?.queryParameter("s") == null) null else feed(doc)
             PageKind.Article -> article(doc)
             PageKind.Forum -> topics(doc)
             PageKind.Topic -> topic(doc, key)
@@ -99,7 +112,19 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
     }
 
     private fun feed(doc: Document): Page.Listing? {
-        val entries = doc.select("article.post").mapNotNull { item ->
+        val page = Site.link(doc.location(), doc.location()) ?: return null
+        val search = page.encodedQuery?.split('&')?.firstOrNull { it.startsWith("s=") }
+        val searchList = if (search != null) doc.selectFirst("ul.search-list") else null
+        val entries = if (searchList != null) searchList.children().mapNotNull { item ->
+            val link = item.selectFirst("h1 a[rel=bookmark][href]") ?: return@mapNotNull null
+            val key = Site.link(doc.location(), link.attr("href"))?.let(Site::destination)
+                ?.takeIf { it.kind == PageKind.Article } ?: return@mapNotNull null
+            val title = link.text().ifBlank { link.attr("title").trim() }
+            if (title.isEmpty()) return@mapNotNull null
+            Entry(key, title, item.selectFirst(".description p")?.text().orEmpty(),
+                item.selectFirst(".photo .date")?.text().orEmpty(),
+                image = item.selectFirst(".photo img[src]")?.absUrl("src")?.takeIf { it.startsWith("https://") })
+        }.distinctBy { it.key } else doc.select("article.post").mapNotNull { item ->
             val link = (item.selectFirst("h2 a[href], h3 a[href], a[itemprop=headline][href]") ?: item.selectFirst("a[title][href]")) ?: return@mapNotNull null
             val key = Site.link(doc.location(), link.attr("href"))
                 ?.let(Site::destination)?.takeIf { it.kind == PageKind.Article } ?: return@mapNotNull null
@@ -114,11 +139,10 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
                 item.selectFirst("img[itemprop=image][src]")?.absUrl("src")?.takeIf { it.startsWith("https://") },
             )
         }.distinctBy { it.key }
-        val page = Site.link(doc.location(), doc.location()) ?: return null
-        val search = page.encodedQuery?.split('&')?.firstOrNull { it.startsWith("s=") }
         if (entries.isEmpty()) {
-            if (search == null || !Regex("ничего не найдено|нет результатов|поиск не дал", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(doc.text())) return null
+            val empty = doc.selectFirst(".search-box .s-count dd")?.text() == "0" ||
+                Regex("ничего не найдено|нет результатов|поиск не дал", RegexOption.IGNORE_CASE).containsMatchIn(doc.text())
+            if (search == null || !empty) return null
             return Page.Listing("Поиск новостей", emptyList(), null, emptyMessage = "Ничего не найдено")
         }
         val index = Regex("""/page/(\d+)/?$""").find(page.encodedPath)?.groupValues?.get(1)?.toIntOrNull() ?: 1
@@ -129,7 +153,9 @@ internal class FourPdaParser(private val viewer: String? = null) : PageParser {
                 it.newBuilder().addEncodedQueryParameter("s", search.removePrefix("s=")).build()
             } else it
         }
-        return Page.Listing(doc.title().removeSuffix(" - 4PDA").ifBlank { "Новости" }, entries, next?.let { PageKey(PageKind.Feed, it.toString()) })
+        val term = doc.selectFirst(".search-box .heading dd")?.text()?.takeIf { it.isNotBlank() }
+        val title = if (term != null) "Поиск · $term" else doc.title().removeSuffix(" - 4PDA").ifBlank { "Новости" }
+        return Page.Listing(title, entries, next?.let { PageKey(PageKind.Feed, it.toString()) })
     }
 
     private fun article(doc: Document): Page.Reader? {

@@ -11,11 +11,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PublicPagesTest {
+    @Test fun searchesSavedNewsWithoutReplacingIt() = runBlocking {
+        for (query in listOf("планшет & tv", "C++", "новости 📱")) assertEquals(query, newsSearch(query).newsQuery())
+        assertNull(Site.allNews.newsQuery())
+        assertNull(PageKey(PageKind.Feed, Site.HOME + "page/2/?s=phone").newsQuery())
+        val cache = MemoryCache()
+        cache.put(CachedPage("Feed", Site.HOME, Site.HOME, news, 1))
+        val repository = PageRepository(cache)
+        assertEquals("Заголовок", repository.localNews("ЗАГОЛ").entries.single().title)
+        assertTrue(repository.localNews("несуществующее").entries.isEmpty())
+        assertEquals(news, cache.page?.html)
+    }
+
+    @Test fun parsesActualNewsSearchLayoutAndZeroCount() {
+        val key = newsSearch("тест")
+        fun parse(body: String) = FourPdaParser().parse(key, HtmlPage(key.url, body, 1)) as? Page.Listing
+        val summary = """<article class="search-box"><dl class="heading"><dd>тест</dd></dl>
+            <dl class="s-count"><dd><strong>1</strong></dd></dl></article>"""
+        val result = parse(summary + """<ul class="search-list"><li><div class="photo">
+            <img src="/s/a.jpg"><em class="date">31.12.26</em></div>
+            <div class="description"><h1><a rel="bookmark" href="/2026/12/31/123/title/">Тест</a></h1>
+            <p>Описание</p></div></li><li><h1><a rel="bookmark" href="https://other.org/">bad</a></h1></li></ul>
+            <ul class="page-nav"><li><a href="/page/2/">2</a></li></ul>""")!!
+        assertEquals("Поиск · тест", result.title)
+        assertEquals("Описание", result.entries.single().summary)
+        assertEquals("https://4pda.to/s/a.jpg", result.entries.single().image)
+        assertEquals("https://4pda.to/page/2/?s=%F2%E5%F1%F2", result.next?.url)
+        assertNull(parse(summary))
+        assertNull(FourPdaParser().parse(key, HtmlPage(Site.HOME, news, 1)))
+        assertEquals("Ничего не найдено", parse(summary.replace(">1<", ">0<"))?.emptyMessage)
+    }
+
     @Test fun newsPaginationKeepsEncodedQuery() {
         val key = newsSearch(" планшет & tv ")
-        assertEquals("https://4pda.to/?s=%EF%EB%E0%ED%F8%E5%F2+%26+tv", key.url)
+        assertEquals("https://4pda.to/news/?s=%EF%EB%E0%ED%F8%E5%F2+%26+tv", key.url)
         val results = FourPdaParser().parse(key, HtmlPage(key.url, news, 1)) as Page.Listing
-        assertEquals(key.url.replace("/?", "/page/2/?"), results.next?.url)
+        assertEquals(key.url.replace("/news/?", "/page/2/?"), results.next?.url)
         assertEquals(key, Site.destination(requireNotNull(Site.link(key.url,key.url))))
         assertNull(FourPdaParser().parse(key, HtmlPage(key.url,"<title>Just a moment</title>",1)))
         val empty = FourPdaParser().parse(key, HtmlPage(key.url,"<p>Ничего не найдено</p>",1)) as Page.Listing
@@ -153,6 +184,7 @@ class PublicPagesTest {
         var page: CachedPage? = null
         override suspend fun get(kind: String, url: String) = page?.takeIf { it.kind == kind && it.url == url }
         override suspend fun put(page: CachedPage) { this.page = page }
+        override suspend fun feedUrls() = listOfNotNull(page?.url)
         override suspend fun trim() = Unit
     }
 

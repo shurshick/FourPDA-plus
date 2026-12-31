@@ -44,6 +44,24 @@ class DeviceTest {
         assertFalse(html.contains("want") || html.contains("bad()"))
     }
 
+    @Test fun separatesReviewPagesAndKeepsOnlyFullTextAndOwnRatings() {
+        val review = """<li><div class="text-box"><span class="wo-toggle">Кратко…</span>
+            <span class="w-toggle">Полностью</span></div><ul class="reviews-list">
+            <li><div class="name">Экран</div><div class="line">Отлично!</div></li></ul></li>"""
+        val doc = Jsoup.parse("""<h1 class="product-name">Test</h1><div id="specification">
+            <div class="item-info"><dl class="specifications-row"><dt>ОС</dt><dd>Android</dd></dl></div></div>
+            <div id="comments"><ul class="reviews">$review${"<li><div class=text-box>Другой</div></li>".repeat(20)}</ul></div>""",
+            Site.HOME + "devdb/test")
+        val result = Jsoup.parse(deviceCard(doc)!!.html)
+        val rows = result.select(".user-review")
+        assertEquals(21, rows.size)
+        assertEquals("Полностью", rows.first()!!.select("p").text())
+        assertEquals("Экран", rows.first()!!.select(".spec span").text())
+        assertEquals("Отлично!", rows.first()!!.select(".spec b").text())
+        assertEquals(1, result.select(".user-review details").size)
+        assertTrue(result.text().contains("Отзыв 21"))
+    }
+
     @Test fun articleKeepsNestedRepliesWithoutRepeatingParent() {
         val key = link("/2026/12/16/464527/")!!
         val html = """<article><h1>Текст</h1></article><div class="comment-box"><ul class="comment-list">

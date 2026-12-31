@@ -78,11 +78,12 @@ internal fun deviceCard(doc: Document): Page.Reader? {
     val reviews = doc.select("#comments .reviews > li:has(.text-box)")
     if (reviews.isNotEmpty()) {
         val holder = group("Отзывы · "+reviews.size)
-        for (review in reviews) {
-            val item = holder.appendElement("section").addClass("user-review")
-            review.selectFirst(".name a")?.let { item.appendChild(it.clone()) }
-            item.appendElement("small").text("  "+review.select(".date, .rating .num").eachText().joinToString(" · "))
-            item.appendElement("p").text(review.select(".text-box").text())
+        reviews.chunked(20).forEachIndexed { index, batch ->
+            val page = if (reviews.size <= 20) holder else holder.appendElement("details").apply {
+                val start = index * 20 + 1
+                appendElement("summary").text(if (batch.size == 1) "Отзыв $start" else "Отзывы $start–${start + batch.lastIndex}")
+            }
+            batch.forEach { page.appendReview(it) }
         }
     }
     if (gallery.isNotEmpty()) {
@@ -96,6 +97,30 @@ internal fun deviceCard(doc: Document): Page.Reader? {
         val title = block.selectFirst("h3")?.text() ?: continue
         specs(group(title), block)
     }
-    if (root.select(".spec").isEmpty()) return null
+    if (root.select(".spec").none { it.closest(".user-review") == null }) return null
     return Page.Reader(name, cleanPageHtml(root.html(), doc.location()))
+}
+
+private fun Element.appendReview(review: Element) {
+    val item = appendElement("section").addClass("user-review")
+    review.selectFirst(".name a")?.let { item.appendChild(it.clone()) }
+    val rating = review.selectFirst(".rating .num")?.text()?.toIntOrNull()?.let { "$it/10" }
+    val info = listOfNotNull(rating, review.selectFirst(".rating .text")?.text(), review.selectFirst(".date")?.text())
+        .filter(String::isNotBlank)
+    item.appendElement("small").text("  " + info.joinToString(" · "))
+    val text = review.selectFirst(".text-box .w-toggle")?.takeIf { it.hasText() } ?: review.selectFirst(".text-box")
+    item.appendElement("p").text(text?.text().orEmpty())
+    val scores = review.select(".reviews-list > li").mapNotNull { row ->
+        val label = row.selectFirst(".name")?.text()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val score = row.selectFirst(".line")?.text()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        label to score
+    }
+    if (scores.isEmpty()) return
+    val details = item.appendElement("details")
+    details.appendElement("summary").text("Оценки автора")
+    for ((label, score) in scores) {
+        val row = details.appendElement("div").addClass("spec")
+        row.appendElement("span").text(label)
+        row.appendElement("b").text(score)
+    }
 }

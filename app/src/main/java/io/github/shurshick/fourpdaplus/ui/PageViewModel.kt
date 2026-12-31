@@ -18,6 +18,7 @@ import io.github.shurshick.fourpdaplus.data.PageKind
 import io.github.shurshick.fourpdaplus.data.PageKey
 import io.github.shurshick.fourpdaplus.data.PageRepository
 import io.github.shurshick.fourpdaplus.data.RefreshResult
+import io.github.shurshick.fourpdaplus.data.newsQuery
 import io.github.shurshick.fourpdaplus.data.canExportReader
 import io.github.shurshick.fourpdaplus.data.readerFileName
 import io.github.shurshick.fourpdaplus.data.writeReaderExport
@@ -44,6 +45,7 @@ internal data class PageState(
     val loading: Boolean = true,
     val manualRefresh: Boolean = false,
     val fromCache: Boolean = false,
+    val localResults: Boolean = false,
     val failure: LoadFailure? = null,
     val resolvedUrl: String? = null,
 
@@ -151,7 +153,12 @@ internal class PageViewModel(
     }
 
     fun refresh() {
-        if (mutableState.value.loading || mutableState.value.qmsSending) return
+        val current = state.value
+        if (current.qmsSending) return
+        if (current.loading) {
+            if (current.value != null) mutableState.update { it.copy(manualRefresh = true) }
+            return
+        }
         polling?.cancel()
         failedPolls = 0
         mutableState.update { it.copy(loading = true, manualRefresh = true, failure = null) }
@@ -364,7 +371,7 @@ internal class PageViewModel(
                 mutableState.value = mutableState.value.copy(
                     result.value,
                     loading = false, manualRefresh = false,
-                    fromCache = false,
+                    fromCache = false, localResults = false,
                     failure = if (result.saved) null else LoadFailure(FailureReason.Storage, 0),
                     resolvedUrl = result.url,
                 )
@@ -372,7 +379,16 @@ internal class PageViewModel(
             }
             is RefreshResult.Failed -> {
                 Log.d("FourPda", "${key.kind} ${result.failure}")
-                mutableState.update { it.copy(loading = false, manualRefresh = false, failure = result.failure) }
+                val previous = state.value
+                val local = if ((previous.value == null || previous.localResults) &&
+                    result.failure.reason in setOf(FailureReason.Challenge, FailureReason.Connection,
+                        FailureReason.Timeout, FailureReason.Dns)) {
+                    key.newsQuery()?.let { repository.localNews(it) }
+                } else null
+                mutableState.update {
+                    it.copy(value = local ?: it.value, localResults = local != null || it.localResults,
+                        loading = false, manualRefresh = false, failure = result.failure)
+                }
             }
         }
     }
