@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -80,7 +81,11 @@ internal class ForumAuth(private val connection: OkHttpClient, private val store
         restored = true
     }
 
-    suspend fun challenge(): LoginChallenge {
+    suspend fun challenge(): LoginChallenge = withTimeoutOrNull(20_000) {
+        withContext(Dispatchers.Default) { loadChallenge() }
+    } ?: throw AuthFailure(AuthProblem.Timeout)
+
+    private suspend fun loadChallenge(): LoginChallenge {
         val jar = ForumCookies()
         val client = client(jar)
         val first = page(client, Request.Builder().url(forumLogin).build())
@@ -104,10 +109,10 @@ internal class ForumAuth(private val connection: OkHttpClient, private val store
             .header("Origin", Site.HOME.trimEnd('/'))
             .header("Referer", challenge.page.toString())
             .post(body).build())
-        val responseHtml = response.text()
         if (challenge.cookies.memberId() == null) {
-            val doc = Jsoup.parse(responseHtml)
-            val error = doc.selectFirst(".errorwrap, .error, .message.error, .error-message, h4:contains(Причина) + p")?.text().orEmpty()
+            val error = withContext(Dispatchers.Default) {
+                Jsoup.parse(response.text()).selectFirst(".errorwrap, .error, .message.error, .error-message, h4:contains(Причина) + p")?.text().orEmpty()
+            }
             val problem = if (error.contains("капч", ignoreCase = true) || error.contains("код с картин", ignoreCase = true)) {
                 AuthProblem.Captcha
             } else AuthProblem.Denied
@@ -164,7 +169,7 @@ internal class ForumAuth(private val connection: OkHttpClient, private val store
 
     private suspend fun identity(http: OkHttpClient, cookies: ForumCookies): ForumIdentity? {
         val forum = page(http, Request.Builder().url(forumHome).build())
-        return parseIdentity(forum.text(), forum.url, cookies.memberId())
+        return withContext(Dispatchers.Default) { parseIdentity(forum.text(), forum.url, cookies.memberId()) }
     }
 
     private suspend fun page(client: OkHttpClient, request: Request) = request(client, request)

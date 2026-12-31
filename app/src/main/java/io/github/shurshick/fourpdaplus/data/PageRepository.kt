@@ -161,7 +161,9 @@ internal class PageRepository(
 
     suspend fun beginQms(key: PageKey, recipient: String, title: String, text: String, ids: List<String> = emptyList()): PageKey? {
         if (!authorized() || key.kind != PageKind.Qms) return null
-        return createQmsThread(http, key, recipient, title, text, ids)?.takeIf { authorized() }
+        return withContext(Dispatchers.Default) {
+            createQmsThread(http, key, recipient, title, text, ids)
+        }?.takeIf { authorized() }
     }
 
     suspend fun removeQms(key: PageKey, item: QmsRemoval, current: Page): Page? {
